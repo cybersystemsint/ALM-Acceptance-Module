@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -88,16 +89,25 @@ public class DccPoCombinedService {
     // interactive grid requests, long for background export jobs.
     private static final long GRID_LOAD_WAIT_SECONDS = 30;
     private static final long EXPORT_LOAD_WAIT_SECONDS = 300;
+    // Longest a full load is expected to take (the Full Aging Report, ~10k requests, takes ~20s).
+    // Requests waiting on another request's load give up after their permit wait plus this.
+    private static final long MAX_LOAD_SECONDS = 300;
 
     private Semaphore agingLoadPermits;
     private final ConcurrentHashMap<String, CachedAgingRows> agingRowsCache = new ConcurrentHashMap<>();
 
     private static final class CachedAgingRows {
         final CompletableFuture<List<Map<String, Object>>> rows = new CompletableFuture<>();
+        final long createdAtMillis = System.currentTimeMillis();
         volatile long loadedAtMillis;
 
         boolean isExpired(long nowMillis, long ttlMillis) {
-            return rows.isDone() && !rows.isCompletedExceptionally() && nowMillis - loadedAtMillis > ttlMillis;
+            if (!rows.isDone()) {
+                // A load still unfinished after MAX_LOAD_SECONDS has hung or died without completing
+                // the entry: drop it so later requests start a fresh load instead of waiting on it.
+                return nowMillis - createdAtMillis > TimeUnit.SECONDS.toMillis(MAX_LOAD_SECONDS);
+            }
+            return !rows.isCompletedExceptionally() && nowMillis - loadedAtMillis > ttlMillis;
         }
     }
 
@@ -285,6 +295,53 @@ public class DccPoCombinedService {
         return response;
     }// helper used when filtering in-memory
 
+    // POs per UPL lookup query in loadActiveUplLines.
+    private static final int UPL_LOOKUP_PO_BATCH = 200;
+
+    /**
+     * The ACTIVE UPL rows of the request lines, keyed "poNumber-poLineNumber-uplLine".
+     *
+     * Only ACTIVE revisions (DELETED = superseded, PENDING = unapproved change request) - without
+     * this, every revision of a revised UPL line came back and the first one (usually the older
+     * DELETED row) supplied the price, e.g. understating Request Amount (SAR).
+     *
+     * The lookup is three independent IN lists, which match every PO x line x UPL line
+     * combination, not just the pairs the requests use. With one query for every request (the
+     * Full Aging Report loads ~10k), that pulled in most of the UPL table. Querying a batch of
+     * POs at a time with only those POs' lines keeps each result close to what is needed, and
+     * rows for keys no request line uses are dropped.
+     */
+    private Map<String, List<tb_PurchaseOrderUPL>> loadActiveUplLines(List<DCCLineItem> lineItems) {
+        Map<String, List<DCCLineItem>> linesByPo = lineItems.stream()
+                .filter(ln -> ln.getPoId() != null && ln.getLineNumber() != null && ln.getUplLineNumber() != null)
+                .collect(Collectors.groupingBy(DCCLineItem::getPoId));
+        Set<String> neededKeys = new HashSet<>();
+        linesByPo.values().forEach(lines -> lines.forEach(ln ->
+                neededKeys.add(ln.getPoId() + "-" + ln.getLineNumber() + "-" + ln.getUplLineNumber())));
+
+        Map<String, List<tb_PurchaseOrderUPL>> uplMap = new HashMap<>();
+        List<String> poNumbers = new ArrayList<>(linesByPo.keySet());
+        for (int from = 0; from < poNumbers.size(); from += UPL_LOOKUP_PO_BATCH) {
+            List<String> batch = poNumbers.subList(from, Math.min(from + UPL_LOOKUP_PO_BATCH, poNumbers.size()));
+            Set<String> lineNumbers = new HashSet<>();
+            Set<String> uplLines = new HashSet<>();
+            for (String po : batch) {
+                for (DCCLineItem ln : linesByPo.get(po)) {
+                    lineNumbers.add(ln.getLineNumber());
+                    uplLines.add(ln.getUplLineNumber());
+                }
+            }
+            for (tb_PurchaseOrderUPL upl : tbPurchaseOrderUPLRepo.findByPoNumberInAndPoLineNumberInAndUplLineInAndStatus(
+                    batch, lineNumbers, uplLines, "ACTIVE")) {
+                String key = upl.getPoNumber() + "-" + upl.getPoLineNumber() + "-" + upl.getUplLine();
+                if (neededKeys.contains(key)) {
+                    uplMap.computeIfAbsent(key, k -> new ArrayList<>()).add(upl);
+                }
+            }
+        }
+        return uplMap;
+    }
+
     private Map<String, Object> preloadRelatedData(List<DCC> dccList) {
         Map<String, Object> result = new HashMap<>();
         Set<String> poNumbers = dccList.stream().map(DCC::getPoNumber).filter(Objects::nonNull).collect(Collectors.toSet());
@@ -312,17 +369,7 @@ public class DccPoCombinedService {
         result.put("lineItemsMap", lineItemsMap);
 
         // Preload UPLs
-        Set<String> poIds = allLineItems.stream().map(DCCLineItem::getPoId).filter(Objects::nonNull).collect(Collectors.toSet());
-        Set<String> lineNumbers = allLineItems.stream().map(DCCLineItem::getLineNumber).filter(Objects::nonNull).collect(Collectors.toSet());
-        Set<String> uplLineNumbers = allLineItems.stream().map(DCCLineItem::getUplLineNumber).filter(Objects::nonNull).collect(Collectors.toSet());
-        // Only ACTIVE UPL revisions (DELETED = superseded, PENDING = unapproved change request) -
-        // without this, every revision of a revised UPL line came back and the first one (usually
-        // the older DELETED row) supplied the price, e.g. understating Request Amount (SAR).
-        Map<String, List<tb_PurchaseOrderUPL>> uplMap = tbPurchaseOrderUPLRepo.findByPoNumberInAndPoLineNumberInAndUplLineIn(poIds, lineNumbers, uplLineNumbers)
-                .stream()
-                .filter(upl -> "ACTIVE".equalsIgnoreCase(upl.getStatus()))
-                .collect(Collectors.groupingBy(upl -> upl.getPoNumber() + "-" + upl.getPoLineNumber() + "-" + upl.getUplLine()));
-        result.put("uplMap", uplMap);
+        result.put("uplMap", loadActiveUplLines(allLineItems));
 
         // Preload Approval Requests
         Map<Integer, tbCategoryApprovalRequests> approvalRequestMap = tbCategoryApprovalRequestsRepo
@@ -873,7 +920,7 @@ private String calculateTotalAgingCustom(DCC dcc, tbCategoryApprovalRequests lat
         CachedAgingRows entry = new CachedAgingRows();
         CachedAgingRows existing = agingRowsCache.putIfAbsent(cacheKey, entry);
         if (existing != null) {
-            return awaitCachedRows(existing);
+            return awaitCachedRows(existing, permitWaitSeconds + MAX_LOAD_SECONDS);
         }
 
         try {
@@ -884,7 +931,9 @@ private String calculateTotalAgingCustom(DCC dcc, tbCategoryApprovalRequests lat
             entry.loadedAtMillis = System.currentTimeMillis();
             entry.rows.complete(rows);
             return rows;
-        } catch (RuntimeException ex) {
+        } catch (Throwable ex) {
+            // Any failure, including an Error such as OutOfMemoryError, must complete the entry:
+            // an entry left incomplete would never expire and every later request would wait on it.
             agingRowsCache.remove(cacheKey, entry);
             entry.rows.completeExceptionally(ex);
             throw ex;
@@ -926,9 +975,12 @@ private String calculateTotalAgingCustom(DCC dcc, tbCategoryApprovalRequests lat
                         Sort.by(Sort.Direction.ASC, "recordNo"))));
     }
 
-    private List<Map<String, Object>> awaitCachedRows(CachedAgingRows entry) {
+    private List<Map<String, Object>> awaitCachedRows(CachedAgingRows entry, long timeoutSeconds) {
         try {
-            return entry.rows.get();
+            return entry.rows.get(timeoutSeconds, TimeUnit.SECONDS);
+        } catch (TimeoutException te) {
+            logger.warn("Gave up after {}s waiting for another request's aging report load", timeoutSeconds);
+            throw new AgingReportBusyException("The aging report is taking too long to load. Please try again in a few minutes.");
         } catch (InterruptedException ie) {
             Thread.currentThread().interrupt();
             throw new AgingReportBusyException("Interrupted while waiting for the aging report to load.");

@@ -106,17 +106,54 @@ public class ExportsController {
     private final java.util.concurrent.Semaphore exportSemaphore =
             new java.util.concurrent.Semaphore(MAX_CONCURRENT_EXPORTS);
 
-    private void runWithExportGuard(Runnable job) {
+    // How long a job waits for one of the MAX_CONCURRENT_EXPORTS slots before it fails as busy.
+    // Without a limit, jobs stuck behind slots that never free up stayed PENDING forever.
+    private static final long EXPORT_SLOT_WAIT_MINUTES = 15;
+
+    /**
+     * Runs an export job in one of the MAX_CONCURRENT_EXPORTS slots. Whatever happens, the job
+     * ends DONE or FAILED: a job that can't get a slot in time, or that throws anything (including
+     * an Error such as OutOfMemoryError, or an exception thrown before the job's own try block),
+     * is marked FAILED with the reason, so the Download Tray stops polling and shows the error.
+     */
+    private void runWithExportGuard(String jobId, Runnable job) {
+        boolean acquired;
         try {
-            exportSemaphore.acquire();
+            acquired = exportSemaphore.tryAcquire(EXPORT_SLOT_WAIT_MINUTES, java.util.concurrent.TimeUnit.MINUTES);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            markExportJobFailed(jobId, "The export was interrupted before it started.");
+            return;
+        }
+        if (!acquired) {
+            logger.warn("Export job {} gave up after waiting {} minutes for an export slot", jobId, EXPORT_SLOT_WAIT_MINUTES);
+            markExportJobFailed(jobId, "The export server is busy with other exports. Please try again later.");
             return;
         }
         try {
             job.run();
+        } catch (Throwable t) {
+            logger.error("Export job {} failed", jobId, t);
+            markExportJobFailed(jobId, t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());
         } finally {
             exportSemaphore.release();
+        }
+    }
+
+    // Marks the job FAILED unless it already finished.
+    private void markExportJobFailed(String jobId, String errorMessage) {
+        try {
+            exportJobRepository.findById(jobId).ifPresent(job -> {
+                if (ExportJob.STATUS_DONE.equals(job.getStatus()) || ExportJob.STATUS_FAILED.equals(job.getStatus())) {
+                    return;
+                }
+                job.setStatus(ExportJob.STATUS_FAILED);
+                job.setErrorMessage(errorMessage);
+                job.setCompletedAt(LocalDateTime.now());
+                exportJobRepository.save(job);
+            });
+        } catch (Exception e) {
+            logger.error("Could not mark export job {} as failed", jobId, e);
         }
     }
 
@@ -159,7 +196,7 @@ public class ExportsController {
         job.setCreatedAt(LocalDateTime.now());
         exportJobRepository.save(job);
 
-        CompletableFuture.runAsync(() -> runWithExportGuard(() -> runAcceptanceReportExportJob(jobId, req)));
+        CompletableFuture.runAsync(() -> runWithExportGuard(jobId, () -> runAcceptanceReportExportJob(jobId, req)));
 
         Map<String, String> resp = new HashMap<>();
         resp.put("jobId", jobId);
@@ -507,7 +544,7 @@ public class ExportsController {
         job.setCreatedAt(LocalDateTime.now());
         exportJobRepository.save(job);
 
-        CompletableFuture.runAsync(() -> runWithExportGuard(() -> runAgingLikeReportExportJob(reportType, jobId, req)));
+        CompletableFuture.runAsync(() -> runWithExportGuard(jobId, () -> runAgingLikeReportExportJob(reportType, jobId, req)));
 
         Map<String, String> resp = new HashMap<>();
         resp.put("jobId", jobId);
@@ -675,7 +712,7 @@ public class ExportsController {
         job.setCreatedAt(LocalDateTime.now());
         exportJobRepository.save(job);
 
-        CompletableFuture.runAsync(() -> runWithExportGuard(() -> runCapitalizationReportExportJob(jobId, req)));
+        CompletableFuture.runAsync(() -> runWithExportGuard(jobId, () -> runCapitalizationReportExportJob(jobId, req)));
 
         Map<String, String> resp = new HashMap<>();
         resp.put("jobId", jobId);
@@ -1221,7 +1258,7 @@ public class ExportsController {
         job.setCreatedAt(LocalDateTime.now());
         exportJobRepository.save(job);
 
-        CompletableFuture.runAsync(() -> runWithExportGuard(() -> runPurchaseOrdersNestedExportJob(jobId, req)));
+        CompletableFuture.runAsync(() -> runWithExportGuard(jobId, () -> runPurchaseOrdersNestedExportJob(jobId, req)));
 
         Map<String, String> resp = new HashMap<>();
         resp.put("jobId", jobId);
@@ -1786,7 +1823,7 @@ public class ExportsController {
         exportJobRepository.save(job);
 
         Map<String, String> effectiveFilters = filters != null ? filters : new HashMap<>();
-        CompletableFuture.runAsync(() -> runWithExportGuard(() -> runUplExportJob(jobId, effectiveFilters)));
+        CompletableFuture.runAsync(() -> runWithExportGuard(jobId, () -> runUplExportJob(jobId, effectiveFilters)));
 
         Map<String, String> resp = new HashMap<>();
         resp.put("jobId", jobId);
@@ -2095,7 +2132,7 @@ public class ExportsController {
         job.setCreatedAt(LocalDateTime.now());
         exportJobRepository.save(job);
 
-        CompletableFuture.runAsync(() -> runWithExportGuard(() -> runUplChangeRequestExportJob(jobId, userId, filteredRecordIds)));
+        CompletableFuture.runAsync(() -> runWithExportGuard(jobId, () -> runUplChangeRequestExportJob(jobId, userId, filteredRecordIds)));
 
         Map<String, String> resp = new HashMap<>();
         resp.put("jobId", jobId);
@@ -2341,7 +2378,7 @@ public class ExportsController {
         exportJobRepository.save(job);
 
         Map<String, String> effectiveFilters = filters != null ? filters : new HashMap<>();
-        CompletableFuture.runAsync(() -> runWithExportGuard(() -> runUplAuditTrailExportJob(jobId, effectiveFilters)));
+        CompletableFuture.runAsync(() -> runWithExportGuard(jobId, () -> runUplAuditTrailExportJob(jobId, effectiveFilters)));
 
         Map<String, String> resp = new HashMap<>();
         resp.put("jobId", jobId);
@@ -2574,7 +2611,7 @@ public class ExportsController {
             @RequestBody(required = false) Map<String, Object> body) {
         String jobId = newExportJob("tagNumbers");
         Map<String, Object> effectiveBody = body != null ? body : new HashMap<>();
-        CompletableFuture.runAsync(() -> runWithExportGuard(() -> runTagNumberExportJob(jobId, effectiveBody, false)));
+        CompletableFuture.runAsync(() -> runWithExportGuard(jobId, () -> runTagNumberExportJob(jobId, effectiveBody, false)));
         return ResponseEntity.accepted().body(Collections.singletonMap("jobId", jobId));
     }
 
@@ -2594,7 +2631,7 @@ public class ExportsController {
             @RequestBody(required = false) Map<String, Object> body) {
         String jobId = newExportJob("tagNumberAuditTrail");
         Map<String, Object> effectiveBody = body != null ? body : new HashMap<>();
-        CompletableFuture.runAsync(() -> runWithExportGuard(() -> runTagNumberExportJob(jobId, effectiveBody, true)));
+        CompletableFuture.runAsync(() -> runWithExportGuard(jobId, () -> runTagNumberExportJob(jobId, effectiveBody, true)));
         return ResponseEntity.accepted().body(Collections.singletonMap("jobId", jobId));
     }
 
@@ -3049,7 +3086,7 @@ public class ExportsController {
             Map<String, Object> body) {
         String jobId = newExportJob(jobType);
         Map<String, Object> effectiveBody = body != null ? body : new HashMap<>();
-        CompletableFuture.runAsync(() -> runWithExportGuard(() -> runSerialNumberExportJob(jobId, effectiveBody, export)));
+        CompletableFuture.runAsync(() -> runWithExportGuard(jobId, () -> runSerialNumberExportJob(jobId, effectiveBody, export)));
         return ResponseEntity.accepted().body(Collections.singletonMap("jobId", jobId));
     }
 
