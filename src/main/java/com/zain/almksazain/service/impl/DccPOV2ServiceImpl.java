@@ -58,6 +58,10 @@ public CompletableFuture<DccPOResponseDTO> getCombinedView(DccPORequest request)
     rows = applyInMemoryFilters(rows, request);
 
     List<DccPOParentDTO> parents = groupIntoParents(rows, ctx.fetchParentOnly);
+    if (isVendorRequest(request)) {
+        // Received and the invoice number are shown on the Zain (AMU) pages only
+        parents.forEach(p -> { p.setIsReceived(null); p.setInvoiceNumber(null); });
+    }
 
     // long totalRecords = ctx.approverFilteredTotal >= 0
     //         ? ctx.approverFilteredTotal
@@ -85,6 +89,9 @@ public CompletableFuture<ExportPageResult> getExportDataPage(DccPORequest reques
     FetchContext ctx = buildFetchContext(request, page, size, false, true);
     List<DccPOCombinedViewDTO> rows = fetchRows(ctx);
     rows = applyInMemoryFilters(rows, request);
+    if (isVendorRequest(request)) {
+        rows.forEach(r -> { r.setIsReceived(null); r.setInvoiceNumber(null); });
+    }
     boolean hasMore = !ctx.isEmpty && ctx.dccList.size() == size;
     logger.info("getExportDataPage — page={} size={} — {} rows ({} DCC records), hasMore={}",
             page, size, rows.size(), ctx.dccList.size(), hasMore);
@@ -152,10 +159,15 @@ public CompletableFuture<ExportPageResult> getExportDataPage(DccPORequest reques
     Map<String, String> filterMap = new HashMap<>();
     if (req.getFilterBy() != null) {
         for (DccPORequest.FilterCriteria f : req.getFilterBy()) {
-            if (f.getColumn() != null && f.getValue() != null && !f.getValue().trim().isEmpty()) {
+            if (f.getColumn() != null && f.getValue() != null && !f.getValue().trim().isEmpty()
+                    && !(isVendorRequest(req) && isZainOnlyColumn(f.getColumn()))) {
                 filterMap.put(f.getColumn(), f.getValue());
             }
         }
+    }
+    if (isVendorRequest(req) && isZainOnlyColumn(columnName)) {
+        columnName = null;   // vendors can't filter on Zain-only columns
+        searchQuery = null;
     }
 
     // ── Build spec ────────────────────────────────────────────────────────
@@ -557,6 +569,19 @@ public CompletableFuture<ExportPageResult> getExportDataPage(DccPORequest reques
         return dto;
     }
 
+    // ─── ZAIN-ONLY COLUMNS ─────────────────────────────────────────────────────
+
+    /** Vendor pages send their own supplierId; Zain users send "0". */
+    static boolean isVendorRequest(DccPORequest req) {
+        String supplierId = req.getSupplierId();
+        return supplierId != null && !supplierId.isBlank() && !"0".equals(supplierId.trim());
+    }
+
+    /** Columns vendors don't see (awaiting-invoice journey): Received and the invoice number. */
+    static boolean isZainOnlyColumn(String column) {
+        return column != null && ("isreceived".equalsIgnoreCase(column.trim()) || "invoicenumber".equalsIgnoreCase(column.trim()));
+    }
+
     // ─── RESPONSE GROUPING ────────────────────────────────────────────────────
 
     private List<DccPOParentDTO> groupIntoParents(List<DccPOCombinedViewDTO> rows, boolean parentOnly) {
@@ -572,6 +597,8 @@ public CompletableFuture<ExportPageResult> getExportDataPage(DccPORequest reques
             p.setNewProjectName(first.getNewProjectName());
             p.setDccAcceptanceType(first.getDccAcceptanceType());
             p.setDccStatus(first.getDccStatus());
+            p.setIsReceived(first.getIsReceived());
+            p.setInvoiceNumber(first.getInvoiceNumber());
             p.setDccCreatedDate(first.getDccCreatedDate());
             p.setDateApproved(first.getDateApproved());
             p.setVendorComment(first.getVendorComment());
@@ -704,6 +731,8 @@ public CompletableFuture<ExportPageResult> getExportDataPage(DccPORequest reques
         dto.setDccProjectName(dcc.getProjectName());
         dto.setDccAcceptanceType(dcc.getAcceptanceType());
         dto.setDccStatus(dcc.getStatus());
+        dto.setIsReceived(dcc.getIsReceived());
+        dto.setInvoiceNumber(dcc.getInvoiceNumber());
         dto.setDccCreatedDate(dcc.getCreatedDate() != null ? fmt.format(dcc.getCreatedDate()) : null);
         dto.setVendorComment(dcc.getVendorComment());
         dto.setDccId(dcc.getDccId());

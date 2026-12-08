@@ -269,6 +269,8 @@ public class DccPOController {
                         parentDTO.setNewProjectName(firstRecord.getNewProjectName());
                         parentDTO.setDccAcceptanceType(firstRecord.getDccAcceptanceType());
                         parentDTO.setDccStatus(firstRecord.getDccStatus());
+                        parentDTO.setIsReceived(firstRecord.getIsReceived());
+                        parentDTO.setInvoiceNumber(firstRecord.getInvoiceNumber());
                         parentDTO.setDccCreatedDate(firstRecord.getDccCreatedDate());
                         parentDTO.setDateApproved(firstRecord.getDateApproved());
                         parentDTO.setVendorComment(firstRecord.getVendorComment());
@@ -1051,7 +1053,7 @@ public class DccPOController {
                     "projectName", "newProjectName", "dccAcceptanceType", "acceptanceType",
                     "dccStatus", "status", "vendorName", "vendorNumber", "vendorEmail",
                     "dccEmail", "createdBy", "createdByName", "vendorComment", "vendorComments",
-                    "approverComment", "approvalCount", "dccCurrency", "currency"
+                    "approverComment", "approvalCount", "dccCurrency", "currency", "isReceived", "invoiceNumber"
                     // NOTE: pendingApprovers is NOT in this array - handled separately below
             };
 
@@ -1120,6 +1122,8 @@ public class DccPOController {
                         parentDTO.setNewProjectName(firstRecord.getNewProjectName());
                         parentDTO.setDccAcceptanceType(firstRecord.getDccAcceptanceType());
                         parentDTO.setDccStatus(firstRecord.getDccStatus());
+                        parentDTO.setIsReceived(firstRecord.getIsReceived());
+                        parentDTO.setInvoiceNumber(firstRecord.getInvoiceNumber());
                         parentDTO.setDccCreatedDate(firstRecord.getDccCreatedDate());
                         parentDTO.setDateApproved(firstRecord.getDateApproved());
                         parentDTO.setVendorComment(firstRecord.getVendorComment());
@@ -1551,7 +1555,7 @@ public class DccPOController {
         String[] filterFields = {
                 "dccPoNumber", "newProjectName", "dccStatus", "dccAcceptanceType",
                 "vendorName", "vendorNumber", "createdByName", "createdBy",
-                "recordNo", "dccRecordNo", "approvalCount"
+                "recordNo", "dccRecordNo", "approvalCount", "isReceived", "invoiceNumber"
         };
 
         for (String field : filterFields) {
@@ -1600,7 +1604,7 @@ public class DccPOController {
 
     private static final String[] APPROVER_EXPORT_HEADERS = {
             "Request No", "PO Number", "Project Name", "Acceptance Type", "Status",
-            "Created Date", "Approval Date", "Vendor", "Created By", "Approval Count",
+            "Received", "Invoice Number", "Created Date", "Approval Date", "Vendor", "Created By", "Approval Count",
             "Pending Approvers", "User Aging", "Total Aging", "Vendor Comment",
             "Last Approver Comment", "PO Line Number", "UPL Line Number", "Serial Number",
             "PO Item Code", "Actual Item Code", "UPL Item Code", "PO Acceptance Qty",
@@ -2014,6 +2018,10 @@ public class DccPOController {
                             firstRecord.getDccAcceptanceType() : "");
                     row.createCell(col++).setCellValue(firstRecord.getDccStatus() != null ?
                             firstRecord.getDccStatus() : "");
+                    row.createCell(col++).setCellValue(firstRecord.getIsReceived() != null ?
+                            firstRecord.getIsReceived() : "");
+                    row.createCell(col++).setCellValue(firstRecord.getInvoiceNumber() != null ?
+                            firstRecord.getInvoiceNumber() : "");
 
                     Cell createdDateCell = row.createCell(col++);
                     String dccCreatedDateStr = firstRecord.getDccCreatedDate();
