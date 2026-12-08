@@ -26,6 +26,13 @@ public class FileRecord implements Serializable {
     private String filePath;
     private String poNumber;
     private Integer dccId;
+    // NULL = the request's own attachment; INVOICE = sent with the vendor's invoice number (WorkFlow-Management)
+    @javax.persistence.Column(name = "attachmentType", insertable = false, updatable = false)
+    private String attachmentType;
+
+    public String getAttachmentType() {
+        return attachmentType;
+    }
     
 
     public FileRecord() {

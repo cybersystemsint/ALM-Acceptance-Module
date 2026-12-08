@@ -259,6 +259,7 @@ public class ReportsController {
         Map<String, String> searchableColumns = new HashMap<>();
         searchableColumns.put("requestId", "DCC.recordNo");
         searchableColumns.put("requestStatus", "DCC.status");
+        searchableColumns.put("isReceived", "DCC.isReceived");
         searchableColumns.put("acceptanceType", "DCC.acceptanceType");
         searchableColumns.put("poNumber", "DCC.poNumber");
         searchableColumns.put("poLineNumber", "LN2.lineNumber");
@@ -501,6 +502,7 @@ public class ReportsController {
         String detailSql = "SELECT " +
                 "DCC.recordNo AS requestId, " +
                 "DCC.status AS requestStatus, " +
+                "DCC.isReceived AS isReceived, " +
                 "DCC.acceptanceType AS acceptanceType, " +
                 "DCC.poNumber AS poNumber, " +
                 "LN2.lineNumber AS poLineNumber, " +
@@ -706,7 +708,7 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
     "WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 " +
     "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) " +
     "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END)) " +
-    "AND DCC.status = 'approved-received' " +
+    "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'awaiting-invoice') " +
     whereClause;
 
     String groupBy = " GROUP BY LN2.recordNo ";
@@ -3807,7 +3809,7 @@ private String convertToSqlDate(String input) {
                     "WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 " +
                     "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) " +
                     "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END)) " +
-                    "AND DCC.status = 'approved-received' " +
+                    "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'awaiting-invoice') " +
                     whereClause;
 
             String groupBy = " GROUP BY LN2.recordNo ";

@@ -1,6 +1,8 @@
 package com.zain.almksazain.controller;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -55,7 +57,7 @@ public class AgingReportController {
         String supplierId = parsed.supplierId();
         int page = parsed.page();
         int size = parsed.size();
-        Map<String, String> filters = parsed.filters();
+        Map<String, String> filters = withoutZainOnlyFilters(supplierId, parsed.filters());
 
         // Use multi-filter method if filters exist, otherwise use single-filter method
         Map<String, Object> response;
@@ -84,7 +86,7 @@ public class AgingReportController {
                 response.get("currentPage"),
                 response.get("totalPages"));
 
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(hideZainOnlyFields(supplierId, response));
     }
 
     @PostMapping(value = "/reports/v2/fullAgingReport", produces = "application/json")
@@ -104,7 +106,7 @@ public class AgingReportController {
         String supplierId = parsed.supplierId();
         int page = parsed.page();
         int size = parsed.size();
-        Map<String, String> filters = parsed.filters();
+        Map<String, String> filters = withoutZainOnlyFilters(supplierId, parsed.filters());
 
         // Use multi-filter method if filters exist, otherwise use single-filter method
         Map<String, Object> response;
@@ -133,7 +135,45 @@ public class AgingReportController {
                 response.get("currentPage"),
                 response.get("totalPages"));
 
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(hideZainOnlyFields(supplierId, response));
+    }
+
+    /** Columns shown to Zain users only (not on the vendor aging pages). */
+    static final List<String> ZAIN_ONLY_FIELDS = List.of("isReceived");
+
+    /** The vendor pages send their own supplierId; Zain users send "0" (or nothing). */
+    static boolean isVendorRequest(String supplierId) {
+        return supplierId != null && !supplierId.isBlank() && !"0".equals(supplierId.trim());
+    }
+
+    private static Map<String, String> withoutZainOnlyFilters(String supplierId, Map<String, String> filters) {
+        if (!isVendorRequest(supplierId)) {
+            return filters;
+        }
+        Map<String, String> copy = new java.util.LinkedHashMap<>(filters);
+        copy.keySet().removeIf(k -> ZAIN_ONLY_FIELDS.stream().anyMatch(f -> f.equalsIgnoreCase(k)));
+        return copy;
+    }
+
+    /** For vendors, copies of the rows without the Zain-only fields (the cached rows are left as they are). */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> hideZainOnlyFields(String supplierId, Map<String, Object> response) {
+        if (!isVendorRequest(supplierId) || !(response.get("data") instanceof Collection)) {
+            return response;
+        }
+        List<Object> rows = new ArrayList<>();
+        for (Object row : (Collection<Object>) response.get("data")) {
+            if (row instanceof Map) {
+                Map<String, Object> copy = new java.util.LinkedHashMap<>((Map<String, Object>) row);
+                ZAIN_ONLY_FIELDS.forEach(copy::remove);
+                rows.add(copy);
+            } else {
+                rows.add(row);
+            }
+        }
+        Map<String, Object> result = new java.util.LinkedHashMap<>(response);
+        result.put("data", rows);
+        return result;
     }
 
     private ResponseEntity<?> busyResponse(AgingReportBusyException e) {

@@ -271,6 +271,7 @@ public class ExportsController {
         String exportSql = "SELECT "
                 + "DCC.recordNo        AS requestId, "
                 + "DCC.status          AS requestStatus, "
+                + "DCC.isReceived      AS isReceived, "
                 + "DCC.acceptanceType  AS acceptanceType, "
                 + "HD.typeLookUpCode   AS typeLookUpCode, "
                 + "DCC.poNumber        AS poNumber, "
@@ -602,10 +603,23 @@ public class ExportsController {
 
         JsonObject obj = JsonParser.parseString(req).getAsJsonObject();
         AgingReportRequestParser.ParsedRequest parsed = AgingReportRequestParser.parse(obj);
+        // "Received" is for Zain users only: vendors (their own supplierId) get neither the column nor its filter.
+        boolean vendorExport = AgingReportController.isVendorRequest(parsed.supplierId());
+        Map<String, String> exportFilters = new java.util.LinkedHashMap<>(parsed.filters());
+        if (vendorExport) {
+            exportFilters.keySet().removeIf(k -> AgingReportController.ZAIN_ONLY_FIELDS.stream().anyMatch(f -> f.equalsIgnoreCase(k)));
+        }
+        List<String> exportHeaders = new ArrayList<>(AGING_REPORT_EXPORT_HEADERS);
+        List<String> exportFields = new ArrayList<>(AGING_REPORT_EXPORT_FIELDS);
+        if (!vendorExport) {
+            int after = exportFields.indexOf("dccStatus") + 1;
+            exportHeaders.add(after, "Received");
+            exportFields.add(after, "isReceived");
+        }
 
         List<Map<String, Object>> rows = isAgingReport
-                ? dccPoCombinedService.getAgingReportForExport(parsed.supplierId(), parsed.filters())
-                : dccPoCombinedService.getFullAgingReportForExport(parsed.supplierId(), parsed.filters());
+                ? dccPoCombinedService.getAgingReportForExport(parsed.supplierId(), exportFilters)
+                : dccPoCombinedService.getFullAgingReportForExport(parsed.supplierId(), exportFilters);
 
         File dir = new File(exportDir);
         if (!dir.exists()) {
@@ -630,19 +644,19 @@ public class ExportsController {
 
             Sheet[] sheetRef = {workbook.createSheet(sheetLabel)};
             sheetCount[0] = 1;
-            writeHeaderRow(sheetRef[0], AGING_REPORT_EXPORT_HEADERS, headerStyle);
+            writeHeaderRow(sheetRef[0], exportHeaders, headerStyle);
             int[] rowIdx = {1};
 
             for (Map<String, Object> rowData : rows) {
                 if (rowIdx[0] > MAX_ROWS_PER_SHEET) {
                     sheetCount[0]++;
                     sheetRef[0] = workbook.createSheet(sheetLabel + " (" + sheetCount[0] + ")");
-                    writeHeaderRow(sheetRef[0], AGING_REPORT_EXPORT_HEADERS, headerStyle);
+                    writeHeaderRow(sheetRef[0], exportHeaders, headerStyle);
                     rowIdx[0] = 1;
                 }
                 Row row = sheetRef[0].createRow(rowIdx[0]++);
-                for (int i = 0; i < AGING_REPORT_EXPORT_FIELDS.size(); i++) {
-                    Object value = rowData.get(AGING_REPORT_EXPORT_FIELDS.get(i));
+                for (int i = 0; i < exportFields.size(); i++) {
+                    Object value = rowData.get(exportFields.get(i));
                     Cell cell = row.createCell(i);
                     if (value == null) {
                         cell.setBlank();
@@ -920,7 +934,7 @@ public class ExportsController {
                 + "WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 "
                 + "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) "
                 + "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END)) "
-                + "AND DCC.status = 'approved-received' "
+                + "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'awaiting-invoice') "
                 + whereClause;
 
         String sql = "SELECT "
@@ -1530,6 +1544,7 @@ public class ExportsController {
         Map<String, String> map = new HashMap<>();
         map.put("requestId",                      "DCC.recordNo");
         map.put("requestStatus",                  "DCC.status");
+        map.put("isReceived",                     "DCC.isReceived");
         map.put("acceptanceType",                 "DCC.acceptanceType");
         map.put("poNumber",                       "DCC.poNumber");
         map.put("poLineNumber",                   "LN2.lineNumber");
@@ -1692,7 +1707,8 @@ public class ExportsController {
 
     private List<String> buildHeaders() {
         return Arrays.asList(
-                "Request No",                    "Request Status",                 "Acceptance Type",
+                "Request No",                    "Request Status",                 "Received",
+                "Acceptance Type",
                 "PO Type",                       "PO Number",                      "Release Number",
                 "PO Line Number",                "PO Part Number",                 "PO Line Description",
                 "PO Item Serialized Status",     "Currency",                       "PO Line Unit Price",
@@ -1709,7 +1725,8 @@ public class ExportsController {
 
     private List<String> buildFields() {
         return Arrays.asList(
-                "requestId",                     "requestStatus",                  "acceptanceType",
+                "requestId",                     "requestStatus",                  "isReceived",
+                "acceptanceType",
                 "typeLookUpCode",                "poNumber",                       "releaseNumber",
                 "poLineNumber",                  "poPartNumber",                   "poLineDescription",
                 "poItemSerializedStatus",        "currency",                       "unitPrice",
