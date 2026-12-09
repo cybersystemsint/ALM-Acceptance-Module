@@ -1,5 +1,6 @@
 package com.zain.almksazain.service.impl;
 
+import com.zain.almksazain.service.InvoiceVisibility;
 import com.zain.almksazain.DTO.DccPOCombinedViewDTO;
 import com.zain.almksazain.DTO.DccPOLineItemDTO;
 import com.zain.almksazain.DTO.DccPOParentDTO;
@@ -43,6 +44,7 @@ public class DccPOV2ServiceImpl implements DccPOV2Service {
     @Autowired private TbCategoryApprovalRequestsRepository approvalRequestsRepository;
     @Autowired private TbCategoryApprovalsRepository approvalsRepository;
     @Autowired private tbSiteRepo tbSiteRepo;
+    @Autowired private InvoiceVisibility invoiceVisibility;
 
     // ─── PUBLIC API ───────────────────────────────────────────────────────────
 
@@ -58,6 +60,13 @@ public CompletableFuture<DccPOResponseDTO> getCombinedView(DccPORequest request)
     rows = applyInMemoryFilters(rows, request);
 
     List<DccPOParentDTO> parents = groupIntoParents(rows, ctx.fetchParentOnly);
+    if (isVendorRequest(request)) {
+        // Received and the invoice number are shown on the Zain (AMU) pages only
+        parents.forEach(p -> { p.setIsReceived(null); p.setInvoiceNumber(null); });
+    } else if (invoiceHidden(request)) {
+        // ...and the invoice number to AMU users and admins only
+        parents.forEach(p -> p.setInvoiceNumber(null));
+    }
 
     // long totalRecords = ctx.approverFilteredTotal >= 0
     //         ? ctx.approverFilteredTotal
@@ -85,6 +94,11 @@ public CompletableFuture<ExportPageResult> getExportDataPage(DccPORequest reques
     FetchContext ctx = buildFetchContext(request, page, size, false, true);
     List<DccPOCombinedViewDTO> rows = fetchRows(ctx);
     rows = applyInMemoryFilters(rows, request);
+    if (isVendorRequest(request)) {
+        rows.forEach(r -> { r.setIsReceived(null); r.setInvoiceNumber(null); });
+    } else if (invoiceHidden(request)) {
+        rows.forEach(r -> r.setInvoiceNumber(null));
+    }
     boolean hasMore = !ctx.isEmpty && ctx.dccList.size() == size;
     logger.info("getExportDataPage — page={} size={} — {} rows ({} DCC records), hasMore={}",
             page, size, rows.size(), ctx.dccList.size(), hasMore);
@@ -152,10 +166,15 @@ public CompletableFuture<ExportPageResult> getExportDataPage(DccPORequest reques
     Map<String, String> filterMap = new HashMap<>();
     if (req.getFilterBy() != null) {
         for (DccPORequest.FilterCriteria f : req.getFilterBy()) {
-            if (f.getColumn() != null && f.getValue() != null && !f.getValue().trim().isEmpty()) {
+            if (f.getColumn() != null && f.getValue() != null && !f.getValue().trim().isEmpty()
+                    && !isHiddenColumn(req, f.getColumn())) {
                 filterMap.put(f.getColumn(), f.getValue());
             }
         }
+    }
+    if (isHiddenColumn(req, columnName)) {
+        columnName = null;   // nobody filters on a column they can't see
+        searchQuery = null;
     }
 
     // ── Build spec ────────────────────────────────────────────────────────
@@ -557,6 +576,41 @@ public CompletableFuture<ExportPageResult> getExportDataPage(DccPORequest reques
         return dto;
     }
 
+    // ─── ZAIN-ONLY COLUMNS ─────────────────────────────────────────────────────
+
+    /** Vendor pages send their own supplierId; Zain users send "0". */
+    static boolean isVendorRequest(DccPORequest req) {
+        String supplierId = req.getSupplierId();
+        return supplierId != null && !supplierId.isBlank() && !"0".equals(supplierId.trim());
+    }
+
+    /**
+     * The invoice number is hidden unless the viewer (viewerUserId) is an AMU user or an admin. Checked once per
+     * request.
+     */
+    boolean invoiceHidden(DccPORequest req) {
+        if (req.invoiceHiddenCache() == null) {
+            req.cacheInvoiceHidden(isVendorRequest(req) || !invoiceVisibility.canSeeInvoice(req.getViewerUserId()));
+        }
+        return req.invoiceHiddenCache();
+    }
+
+    /** A Zain-only column for a vendor, or the invoice number for a user who can't see it. */
+    boolean isHiddenColumn(DccPORequest req, String column) {
+        if (column == null) {
+            return false;
+        }
+        if (isVendorRequest(req) && isZainOnlyColumn(column)) {
+            return true;
+        }
+        return "invoicenumber".equalsIgnoreCase(column.trim()) && invoiceHidden(req);
+    }
+
+    /** Columns vendors don't see (awaiting-invoice journey): Received and the invoice number. */
+    static boolean isZainOnlyColumn(String column) {
+        return column != null && ("isreceived".equalsIgnoreCase(column.trim()) || "invoicenumber".equalsIgnoreCase(column.trim()));
+    }
+
     // ─── RESPONSE GROUPING ────────────────────────────────────────────────────
 
     private List<DccPOParentDTO> groupIntoParents(List<DccPOCombinedViewDTO> rows, boolean parentOnly) {
@@ -572,6 +626,8 @@ public CompletableFuture<ExportPageResult> getExportDataPage(DccPORequest reques
             p.setNewProjectName(first.getNewProjectName());
             p.setDccAcceptanceType(first.getDccAcceptanceType());
             p.setDccStatus(first.getDccStatus());
+            p.setIsReceived(first.getIsReceived());
+            p.setInvoiceNumber(first.getInvoiceNumber());
             p.setDccCreatedDate(first.getDccCreatedDate());
             p.setDateApproved(first.getDateApproved());
             p.setVendorComment(first.getVendorComment());
@@ -704,6 +760,8 @@ public CompletableFuture<ExportPageResult> getExportDataPage(DccPORequest reques
         dto.setDccProjectName(dcc.getProjectName());
         dto.setDccAcceptanceType(dcc.getAcceptanceType());
         dto.setDccStatus(dcc.getStatus());
+        dto.setIsReceived(dcc.getIsReceived());
+        dto.setInvoiceNumber(dcc.getInvoiceNumber());
         dto.setDccCreatedDate(dcc.getCreatedDate() != null ? fmt.format(dcc.getCreatedDate()) : null);
         dto.setVendorComment(dcc.getVendorComment());
         dto.setDccId(dcc.getDccId());

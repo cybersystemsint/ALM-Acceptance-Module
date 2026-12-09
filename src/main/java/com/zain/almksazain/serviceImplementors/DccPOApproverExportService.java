@@ -223,6 +223,16 @@ public class DccPOApproverExportService {
                                         projectName.toLowerCase().contains(value);
                                 break;
 
+                            case "isreceived":
+                                fieldMatches = dcc.getIsReceived() != null &&
+                                        dcc.getIsReceived().equalsIgnoreCase(value);
+                                break;
+
+                            case "invoicenumber":
+                                fieldMatches = dcc.getInvoiceNumber() != null &&
+                                        dcc.getInvoiceNumber().toLowerCase().contains(value);
+                                break;
+
                             case "dccstatus":
                             case "status":
                                 fieldMatches = dcc.getStatus() != null &&
@@ -500,6 +510,8 @@ public class DccPOApproverExportService {
         dto.setDccVendorEmail(dcc.getVendorEmail());
         dto.setDccAcceptanceType(dcc.getAcceptanceType());
         dto.setDccStatus(dcc.getStatus());
+        dto.setIsReceived(dcc.getIsReceived());
+        dto.setInvoiceNumber(dcc.getInvoiceNumber());
 
         if (dcc.getCreatedDate() != null) {
             Instant instant = Instant.ofEpochMilli(dcc.getCreatedDate().getTime());

@@ -15,6 +15,12 @@ public class DccPORequest {
 
     private String pendingApprovers;
 
+    /** tb_SystemUsers.userid of the user viewing the page: the invoice number is shown to AMU users and admins only. */
+    private Long viewerUserId;
+
+    /** Cached result of the invoice-visibility check for this request (not part of the JSON). */
+    private transient Boolean invoiceHidden;
+
     // ── Single-column search ──────────────────────────────────────────────────
     private String columnName;
     private String searchQuery;
@@ -59,6 +65,12 @@ public class DccPORequest {
     public void   setSize(int size)                  { this.size = size; }
     public String getSupplierId()                    { return supplierId; }
     public void   setSupplierId(String s)            { this.supplierId = s; }
+    public Long getViewerUserId() { return viewerUserId; }
+    public void setViewerUserId(Long viewerUserId) { this.viewerUserId = viewerUserId; }
+
+    public Boolean invoiceHiddenCache() { return invoiceHidden; }
+    public void cacheInvoiceHidden(boolean hidden) { this.invoiceHidden = hidden; }
+
     public String getPendingApprovers()              { return pendingApprovers; }
     public void   setPendingApprovers(String s)      { this.pendingApprovers = s; }
     public String getColumnName()                    { return columnName; }

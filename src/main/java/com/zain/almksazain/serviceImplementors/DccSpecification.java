@@ -297,6 +297,8 @@ public class DccSpecification implements Specification<DCC> {
             case "currency":
             case "dcccurrency": return "currency";
             case "approveddate": return "approvedDate";
+            case "isreceived": return "isReceived";
+            case "invoicenumber": return "invoiceNumber";
             default: return null;
         }
     }
@@ -325,6 +327,8 @@ public class DccSpecification implements Specification<DCC> {
             case "currency": return "currency";
             case "vendoremail": return "vendorEmail";
             case "supplierid": return "supplierId";
+            case "isreceived": return "isReceived";
+            case "invoicenumber": return "invoiceNumber";
             default: return null;
         }
     }
