@@ -684,7 +684,6 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
 }
     // Join tb_AcceptanceRequest_Receipt as rec, get latest approvedDate per DCC.recordNo
  String baseSql = " FROM tb_DCC DCC " +
-    "JOIN tb_PurchaseOrder HD ON DCC.poNumber = HD.poNumber " +
     // Get the AR with status=approved and received=1 for this DCC
     "JOIN ( " +
     "    SELECT t.acceptanceRequestRecordNo, MAX(t.recordNo) AS recordNo " +
@@ -701,6 +700,8 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
     "    GROUP BY car.acceptanceRequestRecordNo " +
     ") rec ON rec.acceptanceRequestRecordNo = DCC.recordNo " +
     "JOIN tb_DCC_LN LN2 ON DCC.recordNo = LN2.dccId " +
+    // The PO line of the request line (joining on the PO number alone multiplied every line by all PO lines)
+    "JOIN tb_PurchaseOrder HD ON HD.poNumber = DCC.poNumber AND HD.lineNumber = LN2.lineNumber " +
     "LEFT JOIN tb_PurchaseOrderUPL upl ON DCC.poNumber = upl.poNumber AND LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.status = 'ACTIVE' " +
     "LEFT JOIN tb_Site site ON LN2.locationName COLLATE utf8mb4_general_ci = site.siteId COLLATE utf8mb4_general_ci " +
     "LEFT JOIN tb_Site_Type siteType ON site.siteTypeId COLLATE utf8mb4_general_ci = siteType.recordNo COLLATE utf8mb4_general_ci " +
@@ -712,8 +713,6 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
     whereClause;
 
     String groupBy = " GROUP BY LN2.recordNo ";
-    String countSql = "SELECT COUNT(*) FROM (SELECT 1 " + baseSql + groupBy + ") t";
-    int totalRecords = jdbcTemplate.queryForObject(countSql, Integer.class, params.toArray());
 
       // --- PAGINATION: allow 0-based page ---
     int page = obj.has("page") ? obj.get("page").getAsInt() : 0; // default to 0 now
@@ -723,7 +722,14 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
     size = Math.max(size, 1);
 
     int offset = page * size; // 0-based paging
-    String paginationSql = " LIMIT " + size + " OFFSET " + offset;
+
+    // One pass for the ids (gives the total and the page); the expensive columns only for the page's rows.
+    // Unfiltered (the page's first load) uses the lean query, which skips the site/UPL/receipt joins.
+    String idSql = whereClause.isEmpty()
+            ? "SELECT LN2.recordNo " + CAPITALIZATION_LEAN_FROM + CAPITALIZATION_ORDER
+            : "SELECT LN2.recordNo " + baseSql + groupBy + CAPITALIZATION_ORDER;
+    CapitalizationPage pageIds = capitalizationPage(idSql, params, offset, size);
+    int totalRecords = pageIds.total();
 
     String sql = "SELECT " +
             "DCC.recordNo AS requestId, " +
@@ -754,10 +760,13 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
             "DATE_FORMAT(rec.approvedDate, '%d-%m-%Y') AS receiveddate " +
             // "DATE_FORMAT(DCC.approvedDate, '%d-%m-%Y') AS receiveddate" + 
             baseSql +
+            pageIds.inClause() +
             groupBy +
-            paginationSql;
+            // Most recent first; same order as the capitalization export
+            CAPITALIZATION_ORDER;
 
-    List<Map<String, Object>> result = jdbcTemplate.queryForList(sql, params.toArray());
+    List<Map<String, Object>> result = pageIds.ids().isEmpty() ? new ArrayList<>()
+            : jdbcTemplate.queryForList(sql, pageIds.params(params).toArray());
 
     AtomicInteger counter = new AtomicInteger(1);
     result.forEach(row -> row.put("recordNo", counter.getAndIncrement()));
@@ -771,6 +780,48 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
 
     return response;
 }
+// ---- Capitalization report paging ----
+
+/** Most recent first: newest request, then its newest line. */
+private static final String CAPITALIZATION_ORDER = " ORDER BY DCC.recordNo DESC, LN2.recordNo DESC ";
+
+/**
+ * The capitalization report's rows without its display joins (site, site type, region, UPL details, receipt):
+ * the same request lines as the full query when no filter is applied, found in a fraction of the time.
+ */
+private static final String CAPITALIZATION_LEAN_FROM = " FROM tb_DCC DCC "
+        + "JOIN tb_DCC_LN LN2 ON LN2.dccId = CAST(DCC.recordNo AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_0900_ai_ci "
+        + "WHERE DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'awaiting-invoice') "
+        + "AND EXISTS (SELECT 1 FROM tb_Category_Approval_Requests t WHERE t.acceptanceRequestRecordNo = DCC.recordNo "
+        + "    AND t.status = 'approved' AND t.received = 1) "
+        + "AND EXISTS (SELECT 1 FROM tb_PurchaseOrder h WHERE h.poNumber = DCC.poNumber AND h.lineNumber = LN2.lineNumber) "
+        + "AND (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 "
+        + "  THEN EXISTS (SELECT 1 FROM tb_PurchaseOrderUPL u WHERE u.poNumber = DCC.poNumber AND u.uplLine = LN2.uplLineNumber "
+        + "    AND u.poLineNumber = LN2.lineNumber AND u.status = 'ACTIVE') "
+        + "  ELSE TRUE END) ";
+
+/** The ids of one page of the report, and the total number of rows. */
+private record CapitalizationPage(int total, List<Long> ids) {
+    /** Restricts the full query to this page's rows (append after its WHERE clause). */
+    String inClause() {
+        return ids.isEmpty() ? "" : " AND LN2.recordNo IN (" + String.join(",", Collections.nCopies(ids.size(), "?")) + ") ";
+    }
+
+    List<Object> params(List<Object> filterParams) {
+        List<Object> all = new ArrayList<>(filterParams);
+        all.addAll(ids);
+        return all;
+    }
+}
+
+/** Runs the ordered id query once: its size is the total, the slice at offset/size is the page. */
+private CapitalizationPage capitalizationPage(String idSql, List<Object> params, int offset, int size) {
+    List<Long> all = jdbcTemplate.queryForList(idSql, Long.class, params.toArray());
+    int from = Math.min(offset, all.size());
+    int to = (int) Math.min((long) from + size, all.size());
+    return new CapitalizationPage(all.size(), new ArrayList<>(all.subList(from, to)));
+}
+
 //dd-MM-yyyy to yyyy-MM-dd:
 private String convertToSqlDate(String input) {
     if (input == null || input.isEmpty()) return "";
@@ -3786,7 +3837,6 @@ private String convertToSqlDate(String input) {
 
             // Join tb_AcceptanceRequest_Receipt as rec, get latest approvedDate per DCC.recordNo
             String baseSql = " FROM tb_DCC DCC " +
-                    "JOIN tb_PurchaseOrder HD ON DCC.poNumber = HD.poNumber " +
                     // Get the AR with status=approved and received=1 for this DCC
                     "JOIN ( " +
                     "    SELECT t.acceptanceRequestRecordNo, MAX(t.recordNo) AS recordNo " +
@@ -3803,6 +3853,8 @@ private String convertToSqlDate(String input) {
                     "    GROUP BY car.acceptanceRequestRecordNo " +
                     ") rec ON rec.acceptanceRequestRecordNo = DCC.recordNo " +
                     "JOIN tb_DCC_LN LN2 ON DCC.recordNo = LN2.dccId " +
+                    // The PO line of the request line (joining on the PO number alone multiplied every line by all PO lines)
+                    "JOIN tb_PurchaseOrder HD ON HD.poNumber = DCC.poNumber AND HD.lineNumber = LN2.lineNumber " +
                     "LEFT JOIN tb_PurchaseOrderUPL upl ON DCC.poNumber = upl.poNumber AND LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.status = 'ACTIVE' " +
                     "LEFT JOIN tb_Site site ON LN2.locationName COLLATE utf8mb4_general_ci = site.siteId COLLATE utf8mb4_general_ci " +
                     "LEFT JOIN tb_Site_Type siteType ON site.siteTypeId COLLATE utf8mb4_general_ci = siteType.recordNo COLLATE utf8mb4_general_ci " +
@@ -3814,21 +3866,11 @@ private String convertToSqlDate(String input) {
                     whereClause;
 
             String groupBy = " GROUP BY LN2.recordNo ";
-            String countSql = "SELECT COUNT(*) FROM (SELECT 1 " + baseSql + groupBy + ") t";
-            int totalRecords = jdbcTemplate.queryForObject(countSql, params.toArray(), Integer.class);
-
-            // Pagination
-            String paginationSql = " LIMIT ? OFFSET ?";
-            List<Object> queryParams = new ArrayList<>(params);
-            queryParams.add(size);
-            queryParams.add(page * size);
-
-            // Build sorting
-            String orderBy = "";
-            if (!sortBy.isEmpty()) {
-                String sqlSortCol = searchableColumns.getOrDefault(sortBy, sortBy);
-                orderBy = " ORDER BY " + sqlSortCol + (sortDir.equalsIgnoreCase("asc") ? " ASC" : " DESC");
-            }
+            // One pass for the ids (gives the total and the page), always most recent first; the expensive
+            // columns only for the page's rows. (sortBy/sortDir are not used: the grid doesn't send them.)
+            CapitalizationPage pageIds = capitalizationPage(
+                    "SELECT LN2.recordNo " + baseSql + groupBy + CAPITALIZATION_ORDER, params, page * size, size);
+            int totalRecords = pageIds.total();
 
             // Main query
             String sql = "SELECT " +
@@ -3857,9 +3899,10 @@ private String convertToSqlDate(String input) {
                     "LN2.tagNumber AS tagNumber, " +
                     "DCC.isReceived AS isReceived, " +
                     "DATE_FORMAT(rec.approvedDate, '%d-%m-%Y') AS receiveddate " +
-                    baseSql + groupBy + orderBy + paginationSql;
+                    baseSql + pageIds.inClause() + groupBy + CAPITALIZATION_ORDER;
 
-            List<Map<String, Object>> result = jdbcTemplate.queryForList(sql, queryParams.toArray());
+            List<Map<String, Object>> result = pageIds.ids().isEmpty() ? new ArrayList<>()
+                    : jdbcTemplate.queryForList(sql, pageIds.params(params).toArray());
 
             // Add incremental record number
             AtomicInteger counter = new AtomicInteger(1);
@@ -3874,7 +3917,7 @@ private String convertToSqlDate(String input) {
             response.put("first", page == 0);
             response.put("last", result.size() < size || (page + 1) * size >= totalRecords);
             response.put("size", size);
-            response.put("sort", sortBy + "," + sortDir);
+            response.put("sort", "requestId,desc");
 
             loggger.info("Capitalization Report Filter Query: " + sql);
             return new ResponseEntity<>(response, HttpStatus.OK);

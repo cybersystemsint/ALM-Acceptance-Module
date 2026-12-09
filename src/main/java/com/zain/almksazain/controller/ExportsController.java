@@ -913,7 +913,6 @@ public class ExportsController {
         }
 
         String baseSql = " FROM tb_DCC DCC "
-                + "JOIN tb_PurchaseOrder HD ON DCC.poNumber = HD.poNumber "
                 + "JOIN ( "
                 + "    SELECT t.acceptanceRequestRecordNo, MAX(t.recordNo) AS recordNo "
                 + "    FROM tb_Category_Approval_Requests t "
@@ -929,6 +928,8 @@ public class ExportsController {
                 + "    GROUP BY car.acceptanceRequestRecordNo "
                 + ") rec ON rec.acceptanceRequestRecordNo = DCC.recordNo "
                 + "JOIN tb_DCC_LN LN2 ON DCC.recordNo = LN2.dccId "
+                // The PO line of the request line (joining on the PO number alone multiplied every line by all PO lines)
+                + "JOIN tb_PurchaseOrder HD ON HD.poNumber = DCC.poNumber AND HD.lineNumber = LN2.lineNumber "
                 + "LEFT JOIN tb_PurchaseOrderUPL upl ON DCC.poNumber = upl.poNumber AND LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.status = 'ACTIVE' "
                 + "LEFT JOIN tb_Site site ON LN2.locationName COLLATE utf8mb4_general_ci = site.siteId COLLATE utf8mb4_general_ci "
                 + "LEFT JOIN tb_Site_Type siteType ON site.siteTypeId COLLATE utf8mb4_general_ci = siteType.recordNo COLLATE utf8mb4_general_ci "
