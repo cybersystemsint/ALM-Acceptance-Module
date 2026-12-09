@@ -259,6 +259,7 @@ public class ReportsController {
         Map<String, String> searchableColumns = new HashMap<>();
         searchableColumns.put("requestId", "DCC.recordNo");
         searchableColumns.put("requestStatus", "DCC.status");
+        searchableColumns.put("isReceived", "DCC.isReceived");
         searchableColumns.put("acceptanceType", "DCC.acceptanceType");
         searchableColumns.put("poNumber", "DCC.poNumber");
         searchableColumns.put("poLineNumber", "LN2.lineNumber");
@@ -501,6 +502,7 @@ public class ReportsController {
         String detailSql = "SELECT " +
                 "DCC.recordNo AS requestId, " +
                 "DCC.status AS requestStatus, " +
+                "DCC.isReceived AS isReceived, " +
                 "DCC.acceptanceType AS acceptanceType, " +
                 "DCC.poNumber AS poNumber, " +
                 "LN2.lineNumber AS poLineNumber, " +
@@ -610,6 +612,7 @@ public Map<String, Object> capitalizationReceivingReport(@RequestBody String req
     searchableColumns.put("faBookingAmount", "(CASE WHEN LENGTH(LN2.uplLineNumber) > 0 THEN (upl.uplLineUnitPrice * LN2.deliveredQty) ELSE (HD.unitPriceInPoCurrency * LN2.deliveredQty) END)");
     searchableColumns.put("currency", "'SAR'");
     searchableColumns.put("tagNumber", "LN2.tagNumber");
+    searchableColumns.put("isReceived", "DCC.isReceived");
     searchableColumns.put("receiveddate", "rec.approvedDate");
     // searchableColumns.put("receiveddate", "DCC.approvedDate");
     searchableColumns.put("recordNo", "DCC.recordNo");
@@ -689,15 +692,14 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
     "    WHERE t.status = 'approved' AND t.received = 1 " +
     "    GROUP BY t.acceptanceRequestRecordNo " +
     ") AR_latest ON DCC.recordNo = AR_latest.acceptanceRequestRecordNo " +
-    // Now join the AR row
-    "JOIN tb_Category_Approval_Requests AR ON AR.recordNo = AR_latest.recordNo " +
-    // Join to Receipt for received date
+    // Received date: when the request was received, i.e. its last chain (one per scope) was received
     "LEFT JOIN ( " +
-    "    SELECT r.categoryApprovalRequestId, MAX(r.approvedDate) AS approvedDate " +
+    "    SELECT car.acceptanceRequestRecordNo, MAX(r.approvedDate) AS approvedDate " +
     "    FROM tb_AcceptanceRequest_Receipt r " +
-    "    WHERE r.approvalStatus = 'received' " +
-    "    GROUP BY r.categoryApprovalRequestId " +
-    ") rec ON AR.recordNo = rec.categoryApprovalRequestId " +
+    "    JOIN tb_Category_Approval_Requests car ON car.recordNo = r.categoryApprovalRequestId " +
+    "    WHERE r.approvalStatus = 'received' AND car.status = 'approved' AND car.received = 1 " +
+    "    GROUP BY car.acceptanceRequestRecordNo " +
+    ") rec ON rec.acceptanceRequestRecordNo = DCC.recordNo " +
     "JOIN tb_DCC_LN LN2 ON DCC.recordNo = LN2.dccId " +
     "LEFT JOIN tb_PurchaseOrderUPL upl ON DCC.poNumber = upl.poNumber AND LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.status = 'ACTIVE' " +
     "LEFT JOIN tb_Site site ON LN2.locationName COLLATE utf8mb4_general_ci = site.siteId COLLATE utf8mb4_general_ci " +
@@ -706,7 +708,7 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
     "WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 " +
     "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) " +
     "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END)) " +
-    "AND DCC.status = 'approved-received' " +
+    "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'awaiting-invoice') " +
     whereClause;
 
     String groupBy = " GROUP BY LN2.recordNo ";
@@ -748,6 +750,7 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
             "(CASE WHEN LENGTH(LN2.uplLineNumber) > 0 THEN (upl.uplLineUnitPrice * LN2.deliveredQty) ELSE (HD.unitPriceInPoCurrency * LN2.deliveredQty) END) AS faBookingAmount, " +
             "'SAR' AS currency, " +
             "LN2.tagNumber AS tagNumber, " +
+            "DCC.isReceived AS isReceived, " +
             "DATE_FORMAT(rec.approvedDate, '%d-%m-%Y') AS receiveddate " +
             // "DATE_FORMAT(DCC.approvedDate, '%d-%m-%Y') AS receiveddate" + 
             baseSql +
@@ -3709,6 +3712,7 @@ private String convertToSqlDate(String input) {
             searchableColumns.put("faBookingAmount", "(CASE WHEN LENGTH(LN2.uplLineNumber) > 0 THEN (upl.uplLineUnitPrice * LN2.deliveredQty) ELSE (HD.unitPriceInPoCurrency * LN2.deliveredQty) END)");
             searchableColumns.put("currency", "'SAR'");
             searchableColumns.put("tagNumber", "LN2.tagNumber");
+            searchableColumns.put("isReceived", "DCC.isReceived");
             searchableColumns.put("receiveddate", "rec.approvedDate");
             searchableColumns.put("recordNo", "DCC.recordNo");
 
@@ -3790,15 +3794,14 @@ private String convertToSqlDate(String input) {
                     "    WHERE t.status = 'approved' AND t.received = 1 " +
                     "    GROUP BY t.acceptanceRequestRecordNo " +
                     ") AR_latest ON DCC.recordNo = AR_latest.acceptanceRequestRecordNo " +
-                    // Now join the AR row
-                    "JOIN tb_Category_Approval_Requests AR ON AR.recordNo = AR_latest.recordNo " +
-                    // Join to Receipt for received date
+                    // Received date: when the request was received, i.e. its last chain (one per scope) was received
                     "LEFT JOIN ( " +
-                    "    SELECT r.categoryApprovalRequestId, MAX(r.approvedDate) AS approvedDate " +
+                    "    SELECT car.acceptanceRequestRecordNo, MAX(r.approvedDate) AS approvedDate " +
                     "    FROM tb_AcceptanceRequest_Receipt r " +
-                    "    WHERE r.approvalStatus = 'received' " +
-                    "    GROUP BY r.categoryApprovalRequestId " +
-                    ") rec ON AR.recordNo = rec.categoryApprovalRequestId " +
+                    "    JOIN tb_Category_Approval_Requests car ON car.recordNo = r.categoryApprovalRequestId " +
+                    "    WHERE r.approvalStatus = 'received' AND car.status = 'approved' AND car.received = 1 " +
+                    "    GROUP BY car.acceptanceRequestRecordNo " +
+                    ") rec ON rec.acceptanceRequestRecordNo = DCC.recordNo " +
                     "JOIN tb_DCC_LN LN2 ON DCC.recordNo = LN2.dccId " +
                     "LEFT JOIN tb_PurchaseOrderUPL upl ON DCC.poNumber = upl.poNumber AND LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.status = 'ACTIVE' " +
                     "LEFT JOIN tb_Site site ON LN2.locationName COLLATE utf8mb4_general_ci = site.siteId COLLATE utf8mb4_general_ci " +
@@ -3807,7 +3810,7 @@ private String convertToSqlDate(String input) {
                     "WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 " +
                     "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) " +
                     "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END)) " +
-                    "AND DCC.status = 'approved-received' " +
+                    "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'awaiting-invoice') " +
                     whereClause;
 
             String groupBy = " GROUP BY LN2.recordNo ";
@@ -3852,6 +3855,7 @@ private String convertToSqlDate(String input) {
                     "(CASE WHEN LENGTH(LN2.uplLineNumber) > 0 THEN (upl.uplLineUnitPrice * LN2.deliveredQty) ELSE (HD.unitPriceInPoCurrency * LN2.deliveredQty) END) AS faBookingAmount, " +
                     "'SAR' AS currency, " +
                     "LN2.tagNumber AS tagNumber, " +
+                    "DCC.isReceived AS isReceived, " +
                     "DATE_FORMAT(rec.approvedDate, '%d-%m-%Y') AS receiveddate " +
                     baseSql + groupBy + orderBy + paginationSql;
 
