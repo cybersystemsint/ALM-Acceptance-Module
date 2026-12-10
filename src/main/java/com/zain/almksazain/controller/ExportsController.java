@@ -70,6 +70,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.zain.almksazain.model.ExportJob;
+import com.zain.almksazain.utlities.CapitalizationInvoiceColumns;
 import com.zain.almksazain.model.UplChangeRequest;
 import com.zain.almksazain.repo.ExportJobRepository;
 import com.zain.almksazain.services.DccPoCombinedService;
@@ -807,6 +808,7 @@ public class ExportsController {
         searchableColumns.put("isReceived",                     "DCC.isReceived");
         searchableColumns.put("receiveddate",                   "rec.approvedDate");
         searchableColumns.put("recordNo",                       "DCC.recordNo");
+        searchableColumns.putAll(CapitalizationInvoiceColumns.searchableColumns());
 
         Set<String> numericColumns = new HashSet<>(Arrays.asList(
                 "requestId", "poLineNumber", "uplLineNumber", "sequenceNo", "quantity"
@@ -857,7 +859,8 @@ public class ExportsController {
             if (rawValue.isEmpty()) continue;
 
             String sqlCol = searchableColumns.get(columnKey);
-            if ("receiveddate".equals(columnKey) || "isd".equals(columnKey)) continue;
+            if ("receiveddate".equals(columnKey) || "isd".equals(columnKey)
+                    || CapitalizationInvoiceColumns.DATE_FIELDS.contains(columnKey)) continue;
 
             if (rawValue.contains(",")) {
                 String[] tokens = Arrays.stream(rawValue.split(","))
@@ -912,6 +915,11 @@ public class ExportsController {
             params.add(isdTo);
         }
 
+        // Invoice Submission / Last Invoice Update date ranges: {field}From / {field}To (grid) or {field}Start / {field}End
+        // (Filter By dialog), as on the page
+        whereClause.append(CapitalizationInvoiceColumns.dateRanges(
+                k -> obj.has(k) && !obj.get(k).isJsonNull() ? obj.get(k).getAsString() : null, params));
+
         String baseSql = " FROM tb_DCC DCC "
                 + "JOIN ( "
                 + "    SELECT t.acceptanceRequestRecordNo, MAX(t.recordNo) AS recordNo "
@@ -934,6 +942,7 @@ public class ExportsController {
                 + "LEFT JOIN tb_Site site ON LN2.locationName COLLATE utf8mb4_general_ci = site.siteId COLLATE utf8mb4_general_ci "
                 + "LEFT JOIN tb_Site_Type siteType ON site.siteTypeId COLLATE utf8mb4_general_ci = siteType.recordNo COLLATE utf8mb4_general_ci "
                 + "LEFT JOIN tb_Region rg ON site.regionId COLLATE utf8mb4_general_ci = rg.recordNo COLLATE utf8mb4_general_ci "
+                + CapitalizationInvoiceColumns.JOIN
                 + "WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 "
                 + "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) "
                 + "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END)) "
@@ -963,27 +972,30 @@ public class ExportsController {
                 + "(CASE WHEN LENGTH(LN2.uplLineNumber) > 0 THEN (upl.uplLineUnitPrice * LN2.deliveredQty) ELSE (HD.unitPriceInPoCurrency * LN2.deliveredQty) END) AS faBookingAmount, "
                 + "'SAR' AS currency, "
                 + "LN2.tagNumber AS tagNumber, "
+                + CapitalizationInvoiceColumns.SELECT_RAW
                 + "DCC.isReceived AS isReceived, "
                 + "rec.approvedDate AS receiveddate "
                 + baseSql
                 + " GROUP BY LN2.recordNo"
                 + " ORDER BY DCC.recordNo DESC, LN2.recordNo DESC";
 
-        List<String> columns = Arrays.asList(
+        List<String> columns = new ArrayList<>(Arrays.asList(
                 "sequenceNo", "requestNo", "poNumber", "poLineNumber", "uplLineNumber",
                 "siteId", "linkId", "isd", "region", "siteTypeName", "projectName",
                 "description", "quantity", "partNumber", "itemSerializedStatus",
                 "serialNumber", "uplItemCategoryCodeDescription", "faBookingAmount",
                 "currency", "tagNumber", "isReceived", "receiveddate"
-        );
+        ));
+        columns.addAll(CapitalizationInvoiceColumns.FIELDS);
 
-        List<String> headerNames = Arrays.asList(
+        List<String> headerNames = new ArrayList<>(Arrays.asList(
                 "Sequence No", "Request No", "PO Number", "PO Line", "UPL Line",
                 "Site ID", "Link ID", "ISD", "Region", "Site Type", "Project Name",
                 "Description", "Quantity", "Part Number", "Item Serialized [Yes/No]",
                 "Serial Number", "Category Description", "FA Booking Amount",
                 "PO Currency", "TAG Number", "Received", "Received Date"
-        );
+        ));
+        headerNames.addAll(CapitalizationInvoiceColumns.HEADERS);
 
         File dir = new File(exportDir);
         if (!dir.exists()) {
@@ -1019,6 +1031,9 @@ public class ExportsController {
                 CreationHelper createHelper = workbook.getCreationHelper();
                 dateCellStyle.setDataFormat(createHelper.createDataFormat().getFormat("dd-mmm-yyyy"));
                 dateCellStyle.setAlignment(HorizontalAlignment.CENTER);
+                CellStyle dateTimeCellStyle = workbook.createCellStyle();
+                dateTimeCellStyle.setDataFormat(createHelper.createDataFormat().getFormat("dd-mmm-yyyy hh:mm"));
+                dateTimeCellStyle.setAlignment(HorizontalAlignment.CENTER);
                 CellStyle wholeNumberStyle = buildWholeNumberStyle(workbook);
                 CellStyle preciseNumberStyle = buildPreciseNumberStyle(workbook);
 
@@ -1042,13 +1057,15 @@ public class ExportsController {
                             Cell cell = row.createCell(i);
                             if ("sequenceNo".equals(colName)) {
                                 cell.setCellValue(sequenceNo[0]++);
-                            } else if ("receiveddate".equals(colName) || "isd".equals(colName)) {
+                            } else if ("receiveddate".equals(colName) || "isd".equals(colName)
+                                    || CapitalizationInvoiceColumns.DATE_FIELDS.contains(colName)) {
                                 Timestamp ts = null;
                                 try { ts = rs.getTimestamp(colName); } catch (SQLException ignored) {}
                                 if (ts != null) {
                                     cell.setCellType(CellType.NUMERIC);
                                     cell.setCellValue(new java.util.Date(ts.getTime()));
-                                    cell.setCellStyle(dateCellStyle);
+                                    cell.setCellStyle(CapitalizationInvoiceColumns.DATE_FIELDS.contains(colName)
+                                            ? dateTimeCellStyle : dateCellStyle);
                                 } else {
                                     cell.setBlank();
                                 }

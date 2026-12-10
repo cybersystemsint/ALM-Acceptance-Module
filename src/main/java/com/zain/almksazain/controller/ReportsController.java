@@ -35,6 +35,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
+import com.zain.almksazain.utlities.CapitalizationInvoiceColumns;
 import com.zain.almksazain.model.DccPoCombinedView;
 import com.zain.almksazain.model.upldata;
 import com.zain.almksazain.repo.DccCombinedViewrepo;
@@ -616,6 +617,7 @@ public Map<String, Object> capitalizationReceivingReport(@RequestBody String req
     searchableColumns.put("receiveddate", "rec.approvedDate");
     // searchableColumns.put("receiveddate", "DCC.approvedDate");
     searchableColumns.put("recordNo", "DCC.recordNo");
+    searchableColumns.putAll(CapitalizationInvoiceColumns.searchableColumns());
 
     // Dynamic filters
     if (!poNumber.equalsIgnoreCase("0")) {
@@ -682,6 +684,10 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
     whereClause += " AND DATE(LN2.dateInService) <= ? ";
     params.add(isdTo);
 }
+    // Invoice Submission / Last Invoice Update date ranges (grid column filter: {field}From / {field}To)
+    whereClause += CapitalizationInvoiceColumns.dateRanges(
+            k -> obj.has(k) && !obj.get(k).isJsonNull() ? obj.get(k).getAsString() : null, params);
+
     // Join tb_AcceptanceRequest_Receipt as rec, get latest approvedDate per DCC.recordNo
  String baseSql = " FROM tb_DCC DCC " +
     // Get the AR with status=approved and received=1 for this DCC
@@ -706,6 +712,7 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
     "LEFT JOIN tb_Site site ON LN2.locationName COLLATE utf8mb4_general_ci = site.siteId COLLATE utf8mb4_general_ci " +
     "LEFT JOIN tb_Site_Type siteType ON site.siteTypeId COLLATE utf8mb4_general_ci = siteType.recordNo COLLATE utf8mb4_general_ci " +
     "LEFT JOIN tb_Region rg ON site.regionId COLLATE utf8mb4_general_ci = rg.recordNo COLLATE utf8mb4_general_ci " +
+    CapitalizationInvoiceColumns.JOIN +
     "WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 " +
     "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) " +
     "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END)) " +
@@ -756,6 +763,7 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
             "(CASE WHEN LENGTH(LN2.uplLineNumber) > 0 THEN (upl.uplLineUnitPrice * LN2.deliveredQty) ELSE (HD.unitPriceInPoCurrency * LN2.deliveredQty) END) AS faBookingAmount, " +
             "'SAR' AS currency, " +
             "LN2.tagNumber AS tagNumber, " +
+            CapitalizationInvoiceColumns.SELECT_DISPLAY +
             "DCC.isReceived AS isReceived, " +
             "DATE_FORMAT(rec.approvedDate, '%d-%m-%Y') AS receiveddate " +
             // "DATE_FORMAT(DCC.approvedDate, '%d-%m-%Y') AS receiveddate" + 
@@ -3766,6 +3774,7 @@ private String convertToSqlDate(String input) {
             searchableColumns.put("isReceived", "DCC.isReceived");
             searchableColumns.put("receiveddate", "rec.approvedDate");
             searchableColumns.put("recordNo", "DCC.recordNo");
+            searchableColumns.putAll(CapitalizationInvoiceColumns.searchableColumns());
 
             // Define numeric columns for exact matching
             Set<String> numericColumns = new HashSet<>(Arrays.asList(
@@ -3835,6 +3844,9 @@ private String convertToSqlDate(String input) {
                 params.add(isdEnd);
             }
 
+            // Invoice Submission / Last Invoice Update date ranges (the Filter By dialog sends {field}Start / {field}End)
+            whereClause += CapitalizationInvoiceColumns.dateRanges(filters::get, params);
+
             // Join tb_AcceptanceRequest_Receipt as rec, get latest approvedDate per DCC.recordNo
             String baseSql = " FROM tb_DCC DCC " +
                     // Get the AR with status=approved and received=1 for this DCC
@@ -3859,6 +3871,7 @@ private String convertToSqlDate(String input) {
                     "LEFT JOIN tb_Site site ON LN2.locationName COLLATE utf8mb4_general_ci = site.siteId COLLATE utf8mb4_general_ci " +
                     "LEFT JOIN tb_Site_Type siteType ON site.siteTypeId COLLATE utf8mb4_general_ci = siteType.recordNo COLLATE utf8mb4_general_ci " +
                     "LEFT JOIN tb_Region rg ON site.regionId COLLATE utf8mb4_general_ci = rg.recordNo COLLATE utf8mb4_general_ci " +
+                    CapitalizationInvoiceColumns.JOIN +
                     "WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 " +
                     "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) " +
                     "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END)) " +
@@ -3897,6 +3910,7 @@ private String convertToSqlDate(String input) {
                     "(CASE WHEN LENGTH(LN2.uplLineNumber) > 0 THEN (upl.uplLineUnitPrice * LN2.deliveredQty) ELSE (HD.unitPriceInPoCurrency * LN2.deliveredQty) END) AS faBookingAmount, " +
                     "'SAR' AS currency, " +
                     "LN2.tagNumber AS tagNumber, " +
+                    CapitalizationInvoiceColumns.SELECT_DISPLAY +
                     "DCC.isReceived AS isReceived, " +
                     "DATE_FORMAT(rec.approvedDate, '%d-%m-%Y') AS receiveddate " +
                     baseSql + pageIds.inClause() + groupBy + CAPITALIZATION_ORDER;
