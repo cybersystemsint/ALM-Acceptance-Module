@@ -1355,10 +1355,37 @@ public class APIController {
      * validation message. Shared by both postdcc validation loops (create and resubmit).
      */
     private void validateRemarksLength(String remarks, String polineitem, String upllineitem, Set<String> overLongRemarksLines) {
-        if (remarks != null && remarks.length() > DCC_LINE_REMARKS_MAX_LENGTH) {
+        int length = dbCharacterLength(remarks);
+        if (length > DCC_LINE_REMARKS_MAX_LENGTH) {
             String lineLabel = polineitem + (upllineitem != null && !upllineitem.isEmpty() ? "+" + upllineitem : "");
-            overLongRemarksLines.add(lineLabel + " (" + remarks.length() + " characters)");
+            overLongRemarksLines.add(lineLabel + " (" + length + " characters)");
         }
+    }
+
+    // Must match the size of tb_DCC.vendorComment (VARCHAR(100)).
+    private static final int DCC_VENDOR_COMMENT_MAX_LENGTH = 100;
+
+    /**
+     * The comment a vendor sends when resubmitting a returned request or providing more
+     * information (vendorComment) must fit in tb_DCC.vendorComment. Without this, an over-long
+     * comment failed the save with "could not execute statement ... DataException" (request
+     * 10798, 14 Dec 2026) and the vendor couldn't tell what to change.
+     */
+    private String validateVendorCommentLength(JSONObject header) {
+        if (!header.has("vendorComment") || header.isNull("vendorComment")) {
+            return null;
+        }
+        int length = dbCharacterLength(header.optString("vendorComment", ""));
+        if (length <= DCC_VENDOR_COMMENT_MAX_LENGTH) {
+            return null;
+        }
+        return "Your comment is " + length + " characters long, but the maximum is " + DCC_VENDOR_COMMENT_MAX_LENGTH
+                + " characters. Please shorten the comment (put longer details in an attachment) and resubmit.";
+    }
+
+    /** Length as MySQL counts it for a VARCHAR(n) column: characters, not UTF-16 units. */
+    private static int dbCharacterLength(String value) {
+        return value == null ? 0 : value.codePointCount(0, value.length());
     }
 
     /**
@@ -2215,10 +2242,18 @@ public class APIController {
             }
 
             if (!overLongRemarksLines.isEmpty()) {
-                errorMessages.add("PO line + UPL line (" + String.join(", ", overLongRemarksLines)
-                        + ") for PO " + poNumber
-                        + " has remarks longer than the maximum of " + DCC_LINE_REMARKS_MAX_LENGTH
-                        + " characters. Please shorten the remarks and resubmit.");
+                errorMessages.add("The remarks on PO line + UPL line " + String.join(", ", overLongRemarksLines)
+                        + " for PO " + poNumber
+                        + " are too long: the maximum is " + DCC_LINE_REMARKS_MAX_LENGTH
+                        + " characters per line. Please shorten the remarks and resubmit.");
+            }
+
+            for (int i = 0; i < jsonArray.length(); i++) {
+                String commentError = validateVendorCommentLength(jsonArray.getJSONObject(i));
+                if (commentError != null) {
+                    errorMessages.add(commentError);
+                    break;
+                }
             }
 
             if (!deletedUplLines.isEmpty()) {
