@@ -2713,6 +2713,29 @@ public class APIController {
         return ipAddress;
     }
 
+    private static final java.util.regex.Pattern DATA_TOO_LONG =
+            java.util.regex.Pattern.compile("Data too long for column '([^']+)'");
+
+    /**
+     * A failed tb_DCC save stops the request: the exception goes to postdcc's RuntimeException
+     * handler, which rolls the transaction back and returns its message. Saving on would only fail
+     * later with a misleading Hibernate error ("null id in ... DCC entry").
+     */
+    private RuntimeException dccSaveFailure(long recordno, Exception exc) {
+        Throwable root = exc;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        String dbMessage = root.getMessage() != null ? root.getMessage() : root.toString();
+        logger.error("POST DCC EXCEPTION: saving acceptance request " + recordno + " to tb_DCC failed: " + dbMessage, exc);
+        java.util.regex.Matcher tooLong = DATA_TOO_LONG.matcher(dbMessage);
+        String message = tooLong.find()
+                ? "the " + tooLong.group(1) + " value is longer than the database allows (tb_DCC." + tooLong.group(1)
+                        + "). Please contact the system administrator."
+                : "the request could not be saved to the database: " + dbMessage;
+        return new IllegalStateException(message, exc);
+    }
+
     private String addEditDCC(long recordno, JSONObject jsonObject) {
         String dataadded = "Failed to save";
         String requesttime = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(Calendar.getInstance().getTime());
@@ -2740,9 +2763,7 @@ public class APIController {
                     dccrepo.save(checkdcc);
                     dataadded = "Data updated Success";
                 } catch (Exception exc) {
-                    logger.info("POST DCC EXCEPTION" + exc);
-
-                    dataadded = exc.getCause().toString();
+                    throw dccSaveFailure(recordno, exc);
                 }
             } else {
                 DCC nwcheckdcc = new DCC();
@@ -2774,7 +2795,7 @@ public class APIController {
                     dccrepo.save(nwcheckdcc);
                     dataadded = "Data updated Success";
                 } catch (Exception exc) {
-                    dataadded = exc.getCause().toString();
+                    throw dccSaveFailure(recordno, exc);
                 }
             }
         } catch (JSONException excc) {
