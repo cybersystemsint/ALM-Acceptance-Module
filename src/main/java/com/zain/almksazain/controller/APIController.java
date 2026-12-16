@@ -1356,10 +1356,37 @@ public class APIController {
      * validation message. Shared by both postdcc validation loops (create and resubmit).
      */
     private void validateRemarksLength(String remarks, String polineitem, String upllineitem, Set<String> overLongRemarksLines) {
-        if (remarks != null && remarks.length() > DCC_LINE_REMARKS_MAX_LENGTH) {
+        int length = dbCharacterLength(remarks);
+        if (length > DCC_LINE_REMARKS_MAX_LENGTH) {
             String lineLabel = polineitem + (upllineitem != null && !upllineitem.isEmpty() ? "+" + upllineitem : "");
-            overLongRemarksLines.add(lineLabel + " (" + remarks.length() + " characters)");
+            overLongRemarksLines.add(lineLabel + " (" + length + " characters)");
         }
+    }
+
+    // Must match the size of tb_DCC.vendorComment (VARCHAR(100)).
+    private static final int DCC_VENDOR_COMMENT_MAX_LENGTH = 100;
+
+    /**
+     * The comment a vendor sends when resubmitting a returned request or providing more
+     * information (vendorComment) must fit in tb_DCC.vendorComment. Without this, an over-long
+     * comment failed the save with "could not execute statement ... DataException" (request
+     * 10798, 14 Dec 2026) and the vendor couldn't tell what to change.
+     */
+    private String validateVendorCommentLength(JSONObject header) {
+        if (!header.has("vendorComment") || header.isNull("vendorComment")) {
+            return null;
+        }
+        int length = dbCharacterLength(header.optString("vendorComment", ""));
+        if (length <= DCC_VENDOR_COMMENT_MAX_LENGTH) {
+            return null;
+        }
+        return "Your comment is " + length + " characters long, but the maximum is " + DCC_VENDOR_COMMENT_MAX_LENGTH
+                + " characters. Please shorten the comment (put longer details in an attachment) and resubmit.";
+    }
+
+    /** Length as MySQL counts it for a VARCHAR(n) column: characters, not UTF-16 units. */
+    private static int dbCharacterLength(String value) {
+        return value == null ? 0 : value.codePointCount(0, value.length());
     }
 
     /**
@@ -2216,10 +2243,18 @@ public class APIController {
             }
 
             if (!overLongRemarksLines.isEmpty()) {
-                errorMessages.add("PO line + UPL line (" + String.join(", ", overLongRemarksLines)
-                        + ") for PO " + poNumber
-                        + " has remarks longer than the maximum of " + DCC_LINE_REMARKS_MAX_LENGTH
-                        + " characters. Please shorten the remarks and resubmit.");
+                errorMessages.add("The remarks on PO line + UPL line " + String.join(", ", overLongRemarksLines)
+                        + " for PO " + poNumber
+                        + " are too long: the maximum is " + DCC_LINE_REMARKS_MAX_LENGTH
+                        + " characters per line. Please shorten the remarks and resubmit.");
+            }
+
+            for (int i = 0; i < jsonArray.length(); i++) {
+                String commentError = validateVendorCommentLength(jsonArray.getJSONObject(i));
+                if (commentError != null) {
+                    errorMessages.add(commentError);
+                    break;
+                }
             }
 
             if (!deletedUplLines.isEmpty()) {
@@ -2679,6 +2714,29 @@ public class APIController {
         return ipAddress;
     }
 
+    private static final java.util.regex.Pattern DATA_TOO_LONG =
+            java.util.regex.Pattern.compile("Data too long for column '([^']+)'");
+
+    /**
+     * A failed tb_DCC save stops the request: the exception goes to postdcc's RuntimeException
+     * handler, which rolls the transaction back and returns its message. Saving on would only fail
+     * later with a misleading Hibernate error ("null id in ... DCC entry").
+     */
+    private RuntimeException dccSaveFailure(long recordno, Exception exc) {
+        Throwable root = exc;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        String dbMessage = root.getMessage() != null ? root.getMessage() : root.toString();
+        logger.error("POST DCC EXCEPTION: saving acceptance request " + recordno + " to tb_DCC failed: " + dbMessage, exc);
+        java.util.regex.Matcher tooLong = DATA_TOO_LONG.matcher(dbMessage);
+        String message = tooLong.find()
+                ? "the " + tooLong.group(1) + " value is longer than the database allows (tb_DCC." + tooLong.group(1)
+                        + "). Please contact the system administrator."
+                : "the request could not be saved to the database: " + dbMessage;
+        return new IllegalStateException(message, exc);
+    }
+
     private String addEditDCC(long recordno, JSONObject jsonObject) {
         String dataadded = "Failed to save";
         String requesttime = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(Calendar.getInstance().getTime());
@@ -2706,9 +2764,7 @@ public class APIController {
                     dccrepo.save(checkdcc);
                     dataadded = "Data updated Success";
                 } catch (Exception exc) {
-                    logger.info("POST DCC EXCEPTION" + exc);
-
-                    dataadded = exc.getCause().toString();
+                    throw dccSaveFailure(recordno, exc);
                 }
             } else {
                 DCC nwcheckdcc = new DCC();
@@ -2740,7 +2796,7 @@ public class APIController {
                     dccrepo.save(nwcheckdcc);
                     dataadded = "Data updated Success";
                 } catch (Exception exc) {
-                    dataadded = exc.getCause().toString();
+                    throw dccSaveFailure(recordno, exc);
                 }
             }
         } catch (JSONException excc) {
