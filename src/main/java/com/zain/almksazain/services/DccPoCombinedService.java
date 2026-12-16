@@ -133,6 +133,7 @@ public class DccPoCombinedService {
         COLUMN_MAPPINGS.put("poNumber", new ColumnInfo("poNumber", "string", EntityType.DCC));
         COLUMN_MAPPINGS.put("dccAcceptanceType", new ColumnInfo("dccAcceptanceType", "string", EntityType.DCC)); // FIXED
         COLUMN_MAPPINGS.put("dccStatus", new ColumnInfo("dccStatus", "string", EntityType.DCC)); // FIXED
+        COLUMN_MAPPINGS.put("isReceived", new ColumnInfo("isReceived", "string", EntityType.DCC));
         COLUMN_MAPPINGS.put("createdBy", new ColumnInfo("createdBy", "string", EntityType.DCC));
         COLUMN_MAPPINGS.put("createdByName", new ColumnInfo("createdByName", "string", EntityType.DCC)); // FIXED
 
@@ -215,7 +216,7 @@ public class DccPoCombinedService {
     private boolean isExactMatchColumn(String columnName) {
         if (columnName == null) return false;
         String lowerColumn = columnName.toLowerCase().trim();
-        return Arrays.asList("dccid", "dccstatus", "dccacceptancetype").contains(lowerColumn);
+        return Arrays.asList("dccid", "dccstatus", "dccacceptancetype", "isreceived").contains(lowerColumn);
     }
 
     private boolean isNumericColumn(String columnName) {
@@ -425,6 +426,8 @@ public class DccPoCombinedService {
         row.put("poNumber", dcc.getPoNumber());
         row.put("dccAcceptanceType", dcc.getAcceptanceType());
         row.put("dccStatus", dcc.getStatus());
+        // Zain users only: AgingReportController / ExportsController drop it for vendors
+        row.put("isReceived", dcc.getIsReceived());
         row.put("vendorNumber", po != null ? po.getVendorNumber() : dcc.getVendorNumber());
 
         // Currency determination
