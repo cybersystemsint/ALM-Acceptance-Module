@@ -1600,7 +1600,7 @@ public class APIController {
                             uplTotalsPerLine.put(validatelineNumber, uplTotalsPerLine.getOrDefault(validatelineNumber, 0.0) + lineTotal);
                             submittedUplLinesPerPoLine.computeIfAbsent(validatelineNumber, k -> new TreeSet<>()).add(validateuplline);
 
-                            List<String> allowedStatuses = Arrays.asList("approved-received", "awaiting-invoice", "inprocess", "approved", "returned", "request-info");
+                            List<String> allowedStatuses = Arrays.asList("approved-received", "proforma-approval", "inprocess", "approved", "returned", "request-info");
                             List<Integer> validRecordNos = dccrepo.findByPoNumberAndStatus(poNumber, allowedStatuses);
                             logger.info("Matching RecordNos UPLBASED: " + validRecordNos);
                             if (!validRecordNos.isEmpty()) {
@@ -1747,7 +1747,7 @@ public class APIController {
 //                                }
 //                            }
                             //ADD A NEW VALIDATION HERE TO VALIDATE THE QUANTITY
-                            List<String> allowedStatuses = Arrays.asList("approved-received", "awaiting-invoice", "inprocess", "approved", "returned", "request-info");
+                            List<String> allowedStatuses = Arrays.asList("approved-received", "proforma-approval", "inprocess", "approved", "returned", "request-info");
                             List<Integer> validRecordNos = dccrepo.findByPoNumberAndStatus(poNumber, allowedStatuses);
                             logger.info("Matching RecordNos UPLBASED: " + validRecordNos);
                             //COMMMENTING THIS OUT FOR INTERNAL UAT
@@ -2310,7 +2310,7 @@ public class APIController {
             // If any UPL line fails this check, the whole submission is rejected (added to
             // errorMessages, which the check just below already returns as one combined error).
             {
-                List<String> allowedStatusesForPendingCheck = Arrays.asList("approved-received", "awaiting-invoice", "inprocess", "approved", "request-info");
+                List<String> allowedStatusesForPendingCheck = Arrays.asList("approved-received", "proforma-approval", "inprocess", "approved", "request-info");
                 Map<String, Double> submittedQtyByUplKey = new LinkedHashMap<>();
                 Map<String, String[]> uplKeyParts = new LinkedHashMap<>(); // key -> [poNumber, poLineNumber, uplLineNumber]
 
@@ -2896,7 +2896,7 @@ public class APIController {
             }
         }
 
-        List<String> allowedStatuses = Arrays.asList("approved-received", "awaiting-invoice", "inprocess", "approved", "returned", "request-info");
+        List<String> allowedStatuses = Arrays.asList("approved-received", "proforma-approval", "inprocess", "approved", "returned", "request-info");
         List<String> dccIdStrings = dccrepo.findByPoNumberAndStatus(poNumber, allowedStatuses).stream()
                 .map(String::valueOf)
                 .filter(id -> !id.equals(excludeDccId))

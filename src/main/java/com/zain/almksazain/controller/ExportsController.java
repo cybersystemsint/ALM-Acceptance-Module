@@ -946,7 +946,7 @@ public class ExportsController {
                 + "WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 "
                 + "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) "
                 + "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END)) "
-                + "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'awaiting-invoice') "
+                + "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'proforma-approval') "
                 + whereClause;
 
         String sql = "SELECT "

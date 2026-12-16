@@ -716,7 +716,7 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
     "WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 " +
     "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) " +
     "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END)) " +
-    "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'awaiting-invoice') " +
+    "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'proforma-approval') " +
     whereClause;
 
     String groupBy = " GROUP BY LN2.recordNo ";
@@ -799,7 +799,7 @@ private static final String CAPITALIZATION_ORDER = " ORDER BY DCC.recordNo DESC,
  */
 private static final String CAPITALIZATION_LEAN_FROM = " FROM tb_DCC DCC "
         + "JOIN tb_DCC_LN LN2 ON LN2.dccId = CAST(DCC.recordNo AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_0900_ai_ci "
-        + "WHERE DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'awaiting-invoice') "
+        + "WHERE DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'proforma-approval') "
         + "AND EXISTS (SELECT 1 FROM tb_Category_Approval_Requests t WHERE t.acceptanceRequestRecordNo = DCC.recordNo "
         + "    AND t.status = 'approved' AND t.received = 1) "
         + "AND EXISTS (SELECT 1 FROM tb_PurchaseOrder h WHERE h.poNumber = DCC.poNumber AND h.lineNumber = LN2.lineNumber) "
@@ -3875,7 +3875,7 @@ private String convertToSqlDate(String input) {
                     "WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 " +
                     "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) " +
                     "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END)) " +
-                    "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'awaiting-invoice') " +
+                    "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'proforma-approval') " +
                     whereClause;
 
             String groupBy = " GROUP BY LN2.recordNo ";
