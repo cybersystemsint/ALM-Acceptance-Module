@@ -2,9 +2,11 @@ package com.zain.almksazain.utlities;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -76,7 +78,7 @@ public final class CapitalizationInvoiceColumns {
     /**
      * Date-range conditions for the two invoice dates, read through {@code value} (a request key -> value lookup).
      * Accepts both key styles the page sends: {field}From / {field}To (the grid's column filter) and
-     * {field}Start / {field}End (the Filter By dialog). Dates may be dd-MM-yyyy or yyyy-MM-dd; both ends inclusive.
+     * {field}Start / {field}End (the Filter By dialog). Dates may be dd-MM-yyyy, yyyy-MM-dd or dd-MMM-yyyy; both ends inclusive.
      *
      * @return the conditions to append to the WHERE clause (each starting with " AND "); params are added in order
      */
@@ -111,18 +113,21 @@ public final class CapitalizationInvoiceColumns {
     }
 
     private static final DateTimeFormatter DMY = DateTimeFormatter.ofPattern("dd-MM-yyyy");
+    /** dd-MMM-yyyy, as the Receiving Report's Filter By dialog sends it (e.g. 21-Dec-2026); month name in any case */
+    private static final DateTimeFormatter DMMMY = new DateTimeFormatterBuilder().parseCaseInsensitive()
+            .appendPattern("d-MMM-yyyy").toFormatter(Locale.ENGLISH);
 
-    /** dd-MM-yyyy or yyyy-MM-dd (a time part, if any, is ignored); null when blank or unreadable */
+    /** dd-MM-yyyy, yyyy-MM-dd or dd-MMM-yyyy (a time part, if any, is ignored); null when blank or unreadable */
     static LocalDate parse(String text) {
         if (text == null || text.isBlank()) {
             return null;
         }
-        String date = text.trim();
-        if (date.length() > 10) {
-            date = date.substring(0, 10);
-        }
+        String date = text.trim().split("[ T]", 2)[0];
         try {
-            return date.charAt(4) == '-' ? LocalDate.parse(date) : LocalDate.parse(date, DMY);
+            if (date.length() > 4 && date.charAt(4) == '-') {
+                return LocalDate.parse(date.substring(0, Math.min(10, date.length())));
+            }
+            return LocalDate.parse(date, date.matches(".*[A-Za-z].*") ? DMMMY : DMY);
         } catch (DateTimeParseException | StringIndexOutOfBoundsException e) {
             return null;
         }

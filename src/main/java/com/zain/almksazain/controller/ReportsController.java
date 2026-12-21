@@ -296,6 +296,8 @@ public class ReportsController {
         searchableColumns.put("createdDate", "DATE_FORMAT(CAST(DCC.createdDate AS DATE),'%e-%b-%Y')");
         searchableColumns.put("approvalDate", "DATE_FORMAT(CAST(DCC.approvedDate AS DATE),'%e-%b-%Y')");
         searchableColumns.put("scopeOfWork", "LN2.scopeOfWork");
+        // Invoice Number / Submission Date / Submitted By / Last Update Date / Updated By, as on the Capitalization page
+        searchableColumns.putAll(CapitalizationInvoiceColumns.searchableColumns());
 
         Set<String> numericColumns = new HashSet<>(Arrays.asList(
             "requestId", "poLineNumber", "uplLineNumber", "dccLnRecordNo",
@@ -419,6 +421,12 @@ public class ReportsController {
             } catch (Exception e) {
                 // ignore malformed date range filters, same defensive style as elsewhere here
             }
+
+            // Invoice Submission / Last Invoice Update date ranges: the Filter By dialog sends
+            // {field}Start / {field}End (dd-MMM-yyyy); unreadable dates are ignored
+            where.append(CapitalizationInvoiceColumns.dateRanges(
+                    k -> filterBy.has(k) && !filterBy.get(k).isJsonNull() ? filterBy.get(k).getAsString() : null,
+                    whereParams));
         }
         // Base from/joins used by both queries (only selecting keys in first query)
         // HD is joined on lineNumber too (not poNumber alone) - a PO with N lines was otherwise
@@ -439,6 +447,7 @@ public class ReportsController {
                 "LEFT JOIN tb_Site site ON LN2.locationName COLLATE utf8mb4_general_ci = site.siteId COLLATE utf8mb4_general_ci " +
                 "LEFT JOIN tb_Site_Type siteType ON site.siteTypeId COLLATE utf8mb4_general_ci = siteType.recordNo COLLATE utf8mb4_general_ci " +
                 "LEFT JOIN tb_Region rg ON site.regionId COLLATE utf8mb4_general_ci = rg.recordNo COLLATE utf8mb4_general_ci " +
+                CapitalizationInvoiceColumns.JOIN +
                 " WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 " +
                 "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) " +
                 "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END))";
@@ -539,6 +548,7 @@ public class ReportsController {
                 "(CASE WHEN LENGTH(LN2.uplLineNumber) > 0 THEN upl.activeOrPassive ELSE HD.activeOrPassive END) AS activeOrPassive, " +
                 "DATE_FORMAT(CAST(DCC.createdDate AS DATE),'%e-%b-%Y') AS createdDate, " +
                 "DATE_FORMAT(CAST(DCC.approvedDate AS DATE),'%e-%b-%Y') AS approvalDate, " +
+                CapitalizationInvoiceColumns.SELECT_DISPLAY +
                 "LN2.scopeOfWork AS scopeOfWork " +
                 baseFrom + pairWhere.toString() +
                 " ORDER BY DCC.recordNo, LN2.recordNo";

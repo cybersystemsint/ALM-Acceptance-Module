@@ -306,6 +306,7 @@ public class ExportsController {
                 + "HD.vendorName       AS vendorName, "
                 + "DATE_FORMAT(CAST(DCC.createdDate AS DATE),'%e-%b-%Y')  AS createdDate, "
                 + "DATE_FORMAT(CAST(DCC.approvedDate AS DATE),'%e-%b-%Y') AS approvalDate, "
+                + CapitalizationInvoiceColumns.SELECT_RAW
                 + "LN2.scopeOfWork     AS scopeOfWork "
                 + buildBaseFrom()
                 + where
@@ -362,6 +363,11 @@ public class ExportsController {
                     CellStyle headerStyle = buildHeaderStyle(workbook);
                     CellStyle wholeNumberStyle = buildWholeNumberStyle(workbook);
                     CellStyle preciseNumberStyle = buildPreciseNumberStyle(workbook);
+                    // Invoice Submission / Last Invoice Update dates, as the capitalization export writes them
+                    CellStyle dateTimeCellStyle = workbook.createCellStyle();
+                    dateTimeCellStyle.setDataFormat(workbook.getCreationHelper().createDataFormat()
+                            .getFormat("dd-mmm-yyyy hh:mm"));
+                    dateTimeCellStyle.setAlignment(HorizontalAlignment.CENTER);
 
                     Sheet[] sheetRef = {workbook.createSheet(sheetName(1))};
                     sheetCount[0] = 1;
@@ -387,6 +393,14 @@ public class ExportsController {
                                     } else {
                                         cell.setCellValue(d);
                                         cell.setCellStyle(pickNumberStyle(d, wholeNumberStyle, preciseNumberStyle));
+                                    }
+                                } else if (CapitalizationInvoiceColumns.DATE_FIELDS.contains(field)) {
+                                    Timestamp ts = rs.getTimestamp(field);
+                                    if (ts == null) {
+                                        cell.setBlank();
+                                    } else {
+                                        cell.setCellValue(new java.util.Date(ts.getTime()));
+                                        cell.setCellStyle(dateTimeCellStyle);
                                     }
                                 } else {
                                     String val = rs.getString(field);
@@ -1601,6 +1615,8 @@ public class ExportsController {
         map.put("createdDate",                    "DATE_FORMAT(CAST(DCC.createdDate AS DATE),'%e-%b-%Y')");
         map.put("approvalDate",                   "DATE_FORMAT(CAST(DCC.approvedDate AS DATE),'%e-%b-%Y')");
         map.put("scopeOfWork",                    "LN2.scopeOfWork");
+        // Invoice columns, matched the same way as on the grid (ReportsController#acceptanceReceivingRequestReport)
+        map.putAll(CapitalizationInvoiceColumns.searchableColumns());
         return map;
     }
 
@@ -1668,6 +1684,11 @@ public class ExportsController {
             } catch (Exception e) {
                 // ignore malformed date range filters, same defensive style as ReportsController
             }
+
+            // Invoice Submission / Last Invoice Update date ranges ({field}Start / {field}End), as on the grid
+            where.append(CapitalizationInvoiceColumns.dateRanges(
+                    k -> filterBy.has(k) && !filterBy.get(k).isJsonNull() ? filterBy.get(k).getAsString() : null,
+                    params));
         }
     }
 
@@ -1721,13 +1742,14 @@ public class ExportsController {
                 + "    ON site.siteTypeId COLLATE utf8mb4_general_ci = siteType.recordNo COLLATE utf8mb4_general_ci "
                 + "LEFT JOIN tb_Region rg "
                 + "    ON site.regionId COLLATE utf8mb4_general_ci = rg.recordNo COLLATE utf8mb4_general_ci "
+                + CapitalizationInvoiceColumns.JOIN
                 + " WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 "
                 + "   THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) "
                 + "   ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END))";
     }
 
     private List<String> buildHeaders() {
-        return Arrays.asList(
+        List<String> headers = new ArrayList<>(Arrays.asList(
                 "Request No",                    "Request Status",                 "Received",
                 "Acceptance Type",
                 "PO Type",                       "PO Number",                      "Release Number",
@@ -1741,11 +1763,13 @@ public class ExportsController {
                 "Item Category Description",     "UPL Line Unit Price",            "Acceptance UPL Qty",
                 "Acceptance PO Qty",             "Total Acceptance Amount",        "Vendor Name",
                 "Created Date",                  "Approval Date",                  "Scope of Work"
-        );
+        ));
+        headers.addAll(CapitalizationInvoiceColumns.HEADERS);
+        return headers;
     }
 
     private List<String> buildFields() {
-        return Arrays.asList(
+        List<String> fields = new ArrayList<>(Arrays.asList(
                 "requestId",                     "requestStatus",                  "isReceived",
                 "acceptanceType",
                 "typeLookUpCode",                "poNumber",                       "releaseNumber",
@@ -1759,7 +1783,9 @@ public class ExportsController {
                 "uplItemCategoryCodeDescription","uplLineUnitPrice",               "acceptanceUplQty",
                 "acceptancePoQty",               "totalAcceptanceAmount",          "vendorName",
                 "createdDate",                   "approvalDate",                   "scopeOfWork"
-        );
+        ));
+        fields.addAll(CapitalizationInvoiceColumns.FIELDS);
+        return fields;
     }
 
     private CellStyle buildHeaderStyle(SXSSFWorkbook workbook) {

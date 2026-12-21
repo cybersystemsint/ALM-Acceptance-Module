@@ -18,6 +18,11 @@ class CapitalizationInvoiceColumnsTest {
         assertEquals(LocalDate.of(2026, 12, 10), CapitalizationInvoiceColumns.parse("2026-12-10"));
         assertEquals(LocalDate.of(2026, 12, 10), CapitalizationInvoiceColumns.parse("10-12-2026"));
         assertEquals(LocalDate.of(2026, 12, 10), CapitalizationInvoiceColumns.parse("2026-12-10 00:00:00"));
+        // Receiving Report's Filter By dialog (dateFormat dd-MMM-yyyy)
+        assertEquals(LocalDate.of(2026, 12, 21), CapitalizationInvoiceColumns.parse("21-Dec-2026"));
+        assertEquals(LocalDate.of(2026, 12, 1), CapitalizationInvoiceColumns.parse("01-DEC-2026"));
+        assertEquals(LocalDate.of(2026, 12, 10), CapitalizationInvoiceColumns.parse("2026-12-10T08:30:00"));
+        assertNull(CapitalizationInvoiceColumns.parse("31-Foo-2026"));
         assertNull(CapitalizationInvoiceColumns.parse(""));
         assertNull(CapitalizationInvoiceColumns.parse(null));
         assertNull(CapitalizationInvoiceColumns.parse("not a date"));
