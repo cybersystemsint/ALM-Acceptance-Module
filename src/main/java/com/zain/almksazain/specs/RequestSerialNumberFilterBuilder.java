@@ -35,6 +35,8 @@ public final class RequestSerialNumberFilterBuilder {
 
     /** The request's invoice number (entered at the proforma approval step); blank when none. */
     public static final String INVOICE_NUMBER_SQL = "NULLIF(TRIM(d.invoiceNumber), '')";
+    /** The request's WayBill Number (AWB No), entered at the proforma approval step; blank when none. */
+    public static final String WAYBILL_NUMBER_SQL = "NULLIF(TRIM(d.wayBillNumber), '')";
 
     /** Grid field -> SQL. Same field names as the "Received Outside ALM" tab where they mean the same. */
     public static final Map<String, Column> COLUMNS = new LinkedHashMap<>();
@@ -48,6 +50,7 @@ public final class RequestSerialNumberFilterBuilder {
         COLUMNS.put("requestNo", Column.number("CAST(ln.dccId AS UNSIGNED)"));
         COLUMNS.put("requestStatus", Column.text("d.status"));
         COLUMNS.put("invoiceNumber", Column.text(INVOICE_NUMBER_SQL));
+        COLUMNS.put("wayBillNumber", Column.text(WAYBILL_NUMBER_SQL));
         COLUMNS.put("validationRule", Column.exact("ln.validationRule"));
         COLUMNS.put("status", Column.exact("ln.serialStatus"));
         COLUMNS.put("comment", Column.text("ln.serialComment"));
@@ -66,7 +69,7 @@ public final class RequestSerialNumberFilterBuilder {
     public static final String SELECT = "SELECT ln.recordNo AS recordNo, ln.serialNumber AS serialNumber, "
             + ITEM_CODE_SQL + " AS itemCode, ln.actualItemCode AS actualItemCode, d.vendorNumber AS organizationCode, "
             + ORGANIZATION_NAME_SQL + " AS organizationName, ln.dccId AS requestNo, d.status AS requestStatus, "
-            + INVOICE_NUMBER_SQL + " AS invoiceNumber, "
+            + INVOICE_NUMBER_SQL + " AS invoiceNumber, " + WAYBILL_NUMBER_SQL + " AS wayBillNumber, "
             + "ln.validationRule AS validationRule, ln.serialStatus AS status, ln.serialComment AS comment, "
             + "d.createdBy AS createdBy, ln.updatedBy AS updatedBy, d.createdDate AS recordDatetime, "
             + "ln.updatedDatetime AS updatedDatetime ";
@@ -87,6 +90,7 @@ public final class RequestSerialNumberFilterBuilder {
         AUDIT_TRAIL_COLUMNS.put("lineRecordNo", Column.number("a.lineRecordNo"));
         AUDIT_TRAIL_COLUMNS.put("requestNo", Column.text("a.requestNo"));
         AUDIT_TRAIL_COLUMNS.put("invoiceNumber", Column.text(AUDIT_TRAIL_INVOICE_NUMBER_SQL));
+        AUDIT_TRAIL_COLUMNS.put("wayBillNumber", Column.text(WAYBILL_NUMBER_SQL));
         AUDIT_TRAIL_COLUMNS.put("changeType", Column.exact("a.changeType"));
         AUDIT_TRAIL_COLUMNS.put("serialNumber", Column.text("a.serialNumber"));
         AUDIT_TRAIL_COLUMNS.put("itemCode", Column.text("a.itemCode"));
@@ -98,6 +102,7 @@ public final class RequestSerialNumberFilterBuilder {
     public static final String AUDIT_TRAIL_SELECT =
             "SELECT a.recordId AS recordId, a.batchId AS batchId, a.lineRecordNo AS lineRecordNo, "
                     + "a.requestNo AS requestNo, " + AUDIT_TRAIL_INVOICE_NUMBER_SQL + " AS invoiceNumber, "
+                    + WAYBILL_NUMBER_SQL + " AS wayBillNumber, "
                     + "a.changeType AS changeType, a.serialNumber AS serialNumber, "
                     + "a.itemCode AS itemCode, a.fieldChanges AS fieldChanges, a.changedBy AS changedBy, "
                     + "a.changedByName AS changedByName, a.changedAt AS changedAt ";

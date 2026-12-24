@@ -3010,10 +3010,10 @@ public class ExportsController {
             "validationRule", "comment", "status", "createdBy", "recordDatetime", "updatedBy", "updatedDatetime");
     private static final List<String> REQUEST_SERIAL_NUMBER_EXPORT_HEADERS = Arrays.asList(
             "Record Number", "Serial Number", "Item Code", "Actual Item Code", "Organization Code", "Organization Name",
-            "Request No", "Request Status", "Invoice Number", "Validation Rule", "Status", "Comments", "Created By", "Created DateTime", "Updated By", "Updated DateTime");
+            "Request No", "Request Status", "Invoice Number", "AWB No", "Validation Rule", "Status", "Comments", "Created By", "Created DateTime", "Updated By", "Updated DateTime");
     private static final List<String> REQUEST_SERIAL_NUMBER_EXPORT_FIELDS = Arrays.asList(
             "recordNo", "serialNumber", "itemCode", "actualItemCode", "organizationCode", "organizationName",
-            "requestNo", "requestStatus", "invoiceNumber", "validationRule", "status", "comment", "createdBy", "recordDatetime", "updatedBy", "updatedDatetime");
+            "requestNo", "requestStatus", "invoiceNumber", "wayBillNumber", "validationRule", "status", "comment", "createdBy", "recordDatetime", "updatedBy", "updatedDatetime");
 
     // LinkedHashMap: also the display order - MySQL's JSON column doesn't keep fieldChanges' key order.
     private static final Map<String, String> SERIAL_NUMBER_FIELD_LABELS = new LinkedHashMap<>();
@@ -3092,8 +3092,8 @@ public class ExportsController {
             "Acceptance request serial number audit trail", "Acceptance Request Serials Audit",
             "ACCEPTANCE_REQUEST_SERIAL_NUMBER_AUDIT_TRAIL", RequestSerialNumberFilterBuilder.AUDIT_TRAIL_COLUMNS,
             RequestSerialNumberFilterBuilder.AUDIT_TRAIL_SELECT, RequestSerialNumberFilterBuilder.AUDIT_TRAIL_FROM,
-            "a.recordId", Arrays.asList("Audit ID", "Record Number", "Request No", "Invoice Number"),
-            Arrays.asList("recordId", "lineRecordNo", "requestNo", "invoiceNumber"), REQUEST_SERIAL_NUMBER_FIELD_LABELS);
+            "a.recordId", Arrays.asList("Audit ID", "Record Number", "Request No", "Invoice Number", "AWB No"),
+            Arrays.asList("recordId", "lineRecordNo", "requestNo", "invoiceNumber", "wayBillNumber"), REQUEST_SERIAL_NUMBER_FIELD_LABELS);
 
     @PostMapping(value = "/serialNumbers/filter/export", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, String>> startSerialNumberExport(
@@ -3313,7 +3313,7 @@ public class ExportsController {
                     Row row = sheets.nextRow();
                     int c = 0;
                     for (String field : export.fields) {
-                        if (field.equals("requestNo") || field.equals("invoiceNumber")) {
+                        if (field.equals("requestNo") || field.equals("invoiceNumber") || field.equals("wayBillNumber")) {
                             row.createCell(c++).setCellValue(nullToEmpty(rs.getString(field)));
                         } else {
                             row.createCell(c++).setCellValue(rs.getLong(field));

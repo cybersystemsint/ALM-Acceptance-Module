@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * The invoice columns of the Capitalization report (Invoice Number, Invoice Submission Date, Invoice Submitted By,
+ * The invoice columns of the Capitalization report (Invoice Number, AWB No, Invoice Submission Date, Invoice Submitted By,
  * Last Invoice Update Date, Invoice Updated By), shared by /reports/v2/capitalizationReport,
  * /filterCapitalizationReports and the capitalization export so the grid, its filters and the Excel file agree.
  *
@@ -30,6 +30,8 @@ public final class CapitalizationInvoiceColumns {
 
     /** Raw values (SQL expressions) */
     public static final String NUMBER = "NULLIF(TRIM(DCC.invoiceNumber), '')";
+    /** WayBill Number (AWB No), typed or generated at the proforma approval; shown as "AWB No" */
+    public static final String WAYBILL_NUMBER = "NULLIF(TRIM(DCC.wayBillNumber), '')";
     public static final String SUBMITTED_AT = "DCC.invoiceSubmittedDate";
     public static final String SUBMITTED_BY = "DCC.invoiceSubmittedBy";
     public static final String UPDATED_AT =
@@ -42,6 +44,7 @@ public final class CapitalizationInvoiceColumns {
     /** Grid columns, formatted for display; append to the SELECT list (each ends with ", "). */
     public static final String SELECT_DISPLAY =
             NUMBER + " AS invoiceNumber, "
+            + WAYBILL_NUMBER + " AS wayBillNumber, "
             + "DATE_FORMAT(" + SUBMITTED_AT + ", " + DISPLAY_FORMAT + ") AS invoiceSubmittedDate, "
             + SUBMITTED_BY + " AS invoiceSubmittedBy, "
             + "DATE_FORMAT(" + UPDATED_AT + ", " + DISPLAY_FORMAT + ") AS invoiceUpdatedDate, "
@@ -50,6 +53,7 @@ public final class CapitalizationInvoiceColumns {
     /** Export columns, dates as timestamps (written as Excel dates); append to the SELECT list. */
     public static final String SELECT_RAW =
             NUMBER + " AS invoiceNumber, "
+            + WAYBILL_NUMBER + " AS wayBillNumber, "
             + SUBMITTED_AT + " AS invoiceSubmittedDate, "
             + SUBMITTED_BY + " AS invoiceSubmittedBy, "
             + UPDATED_AT + " AS invoiceUpdatedDate, "
@@ -57,9 +61,9 @@ public final class CapitalizationInvoiceColumns {
 
     /** Field names (as the grid uses them) and export headers, in column order */
     public static final List<String> FIELDS = List.of(
-            "invoiceNumber", "invoiceSubmittedDate", "invoiceSubmittedBy", "invoiceUpdatedDate", "invoiceUpdatedBy");
+            "invoiceNumber", "wayBillNumber", "invoiceSubmittedDate", "invoiceSubmittedBy", "invoiceUpdatedDate", "invoiceUpdatedBy");
     public static final List<String> HEADERS = List.of(
-            "Invoice Number", "Invoice Submission Date", "Invoice Submitted By", "Last Invoice Update Date", "Invoice Updated By");
+            "Invoice Number", "AWB No", "Invoice Submission Date", "Invoice Submitted By", "Last Invoice Update Date", "Invoice Updated By");
 
     /** Date fields (filtered by range, not by text) */
     public static final List<String> DATE_FIELDS = List.of("invoiceSubmittedDate", "invoiceUpdatedDate");
@@ -68,6 +72,7 @@ public final class CapitalizationInvoiceColumns {
     public static Map<String, String> searchableColumns() {
         Map<String, String> columns = new LinkedHashMap<>();
         columns.put("invoiceNumber", NUMBER);
+        columns.put("wayBillNumber", WAYBILL_NUMBER);
         columns.put("invoiceSubmittedDate", "DATE_FORMAT(" + SUBMITTED_AT + ", " + DISPLAY_FORMAT + ")");
         columns.put("invoiceSubmittedBy", SUBMITTED_BY);
         columns.put("invoiceUpdatedDate", "DATE_FORMAT(" + UPDATED_AT + ", " + DISPLAY_FORMAT + ")");
