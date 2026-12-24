@@ -1378,7 +1378,8 @@ public class DccPOController {
 
     /** Writes the workbook straight to disk and reports progress on the given job as it goes,
      *  rolling over to a new sheet every MAX_ROWS_PER_SHEET rows. Same row shape as the
-     *  approver export's buildApproverExcelToFile (identical headers/DTO fields). */
+     *  approver export's buildApproverExcelToFile, without its Received and Invoice Number columns
+     *  (VENDOR_EXPORT_HEADERS). */
     private int buildCombinedViewExcelToFile(List<DccPOCombinedViewDTO> sortedData, File outFile, ExportJob job) throws Exception {
         // Data is already sorted by recordNo/approvalCount/lineNumber DESC by the caller
         Map<Long, List<DccPOCombinedViewDTO>> groupedByDccRecordNo = sortedData.stream()
@@ -1407,7 +1408,7 @@ public class DccPOController {
 
             int sheetCount = 1;
             Sheet sheet = workbook.createSheet(combinedViewSheetName(sheetCount));
-            writeApproverHeaderRow(sheet, headerStyle);
+            writeVendorHeaderRow(sheet, headerStyle);
 
             int rowNum = 1;
             long written = 0;
@@ -1418,7 +1419,7 @@ public class DccPOController {
                     if (rowNum > MAX_ROWS_PER_SHEET) {
                         sheetCount++;
                         sheet = workbook.createSheet(combinedViewSheetName(sheetCount));
-                        writeApproverHeaderRow(sheet, headerStyle);
+                        writeVendorHeaderRow(sheet, headerStyle);
                         rowNum = 1;
                     }
 
@@ -1970,10 +1971,24 @@ public class DccPOController {
     }
 
     private void writeApproverHeaderRow(Sheet sheet, CellStyle headerStyle) {
+        writeHeaderRow(sheet, headerStyle, APPROVER_EXPORT_HEADERS);
+    }
+
+    /** The vendor export (Delivery Acceptance Requests page, /export-combined-view): the approver export's columns
+     *  without Received (Zain users only) and Invoice Number (AMU and admins only), which its rows don't carry. */
+    static final String[] VENDOR_EXPORT_HEADERS = Arrays.stream(APPROVER_EXPORT_HEADERS)
+            .filter(h -> !"Received".equals(h) && !"Invoice Number".equals(h))
+            .toArray(String[]::new);
+
+    private void writeVendorHeaderRow(Sheet sheet, CellStyle headerStyle) {
+        writeHeaderRow(sheet, headerStyle, VENDOR_EXPORT_HEADERS);
+    }
+
+    private static void writeHeaderRow(Sheet sheet, CellStyle headerStyle, String[] headers) {
         Row headerRow = sheet.createRow(0);
-        for (int i = 0; i < APPROVER_EXPORT_HEADERS.length; i++) {
+        for (int i = 0; i < headers.length; i++) {
             Cell cell = headerRow.createCell(i);
-            cell.setCellValue(APPROVER_EXPORT_HEADERS[i]);
+            cell.setCellValue(headers[i]);
             cell.setCellStyle(headerStyle);
         }
     }
