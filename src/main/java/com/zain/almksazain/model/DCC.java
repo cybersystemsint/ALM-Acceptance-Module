@@ -1,5 +1,6 @@
 package com.zain.almksazain.model;
 
+import javax.persistence.Column;
 import javax.persistence.Entity;
 import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
@@ -45,10 +46,18 @@ public class DCC {
     private String createdBy;
     private String vendorComment;
      private Date approvedDate;
+    // Awaiting-invoice journey (WorkFlow-Management sql/awaiting_invoice_journey.sql). Read-only here:
+    // WorkFlow-Management sets it, and new rows take the column default 'No'.
+    @Column(name = "isReceived", insertable = false, updatable = false)
+    private String isReceived;
 
     // Constructors, getters, and setters
     // Constructor
     public DCC() {
+    }
+
+    public String getIsReceived() {
+        return isReceived;
     }
 
     public long getRecordNo() {
