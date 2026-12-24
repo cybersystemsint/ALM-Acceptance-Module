@@ -1,5 +1,6 @@
 package com.zain.almksazain.controller;
 
+import com.zain.almksazain.service.InvoiceVisibility;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zain.almksazain.DTO.DccPOCombinedViewDTO;
@@ -84,6 +85,9 @@ public class DccPOController {
 
     @Autowired
     private ExportJobRepository exportJobRepository;
+
+    @Autowired
+    private InvoiceVisibility invoiceVisibility;
 
     @Value("${app.export.dir:/data/app/logs/ALM/Exports/}")
     private String exportDir;
@@ -250,9 +254,13 @@ public class DccPOController {
                 request.getExporting() != null ? request.getExporting() : false,
                 request.getOperator());
 
+        boolean hideInvoice = !invoiceVisibility.canSeeInvoice(request.getPendingApprovers());
         future.thenAccept(result -> {
             List<DccPOCombinedViewDTO> data = result.getData();
             Long totalFilteredRecords = result.getTotalFilteredRecords();
+            if (hideInvoice) {
+                data.forEach(d -> d.setInvoiceNumber(null)); // AMU users and admins only
+            }
 
             // Group by dccRecordNo to create hierarchical structure
             Map<Long, List<DccPOCombinedViewDTO>> groupedByDccRecordNo = data.stream()
@@ -269,6 +277,8 @@ public class DccPOController {
                         parentDTO.setNewProjectName(firstRecord.getNewProjectName());
                         parentDTO.setDccAcceptanceType(firstRecord.getDccAcceptanceType());
                         parentDTO.setDccStatus(firstRecord.getDccStatus());
+                        parentDTO.setIsReceived(firstRecord.getIsReceived());
+                        parentDTO.setInvoiceNumber(firstRecord.getInvoiceNumber());
                         parentDTO.setDccCreatedDate(firstRecord.getDccCreatedDate());
                         parentDTO.setDateApproved(firstRecord.getDateApproved());
                         parentDTO.setVendorComment(firstRecord.getVendorComment());
@@ -1051,7 +1061,7 @@ public class DccPOController {
                     "projectName", "newProjectName", "dccAcceptanceType", "acceptanceType",
                     "dccStatus", "status", "vendorName", "vendorNumber", "vendorEmail",
                     "dccEmail", "createdBy", "createdByName", "vendorComment", "vendorComments",
-                    "approverComment", "approvalCount", "dccCurrency", "currency"
+                    "approverComment", "approvalCount", "dccCurrency", "currency", "isReceived", "invoiceNumber"
                     // NOTE: pendingApprovers is NOT in this array - handled separately below
             };
 
@@ -1067,12 +1077,21 @@ public class DccPOController {
             page = Math.max(page, 1);
             size = Math.max(size, 1);
 
+            // The invoice number: AMU users and admins only (approverId is the viewer)
+            boolean hideInvoice = !invoiceVisibility.canSeeInvoice(approverIdParam);
+            if (hideInvoice) {
+                fieldFilters.remove("invoiceNumber");
+            }
+
             // Call service with approverIdParam (the ID, not the name)
             CompletableFuture<List<DccPOCombinedViewDTO>> future =
                     dccPOApproverExportService.getAllDccPOForApproverExportWithDirectFilters(
                             supplierId, approverIdParam, fieldFilters, operator);
 
             List<DccPOCombinedViewDTO> allData = future.get(120, TimeUnit.SECONDS);
+            if (hideInvoice) {
+                allData.forEach(d -> d.setInvoiceNumber(null));
+            }
 
             if (allData.isEmpty()) {
                 Map<String, Object> emptyResponse = new HashMap<>();
@@ -1120,6 +1139,8 @@ public class DccPOController {
                         parentDTO.setNewProjectName(firstRecord.getNewProjectName());
                         parentDTO.setDccAcceptanceType(firstRecord.getDccAcceptanceType());
                         parentDTO.setDccStatus(firstRecord.getDccStatus());
+                        parentDTO.setIsReceived(firstRecord.getIsReceived());
+                        parentDTO.setInvoiceNumber(firstRecord.getInvoiceNumber());
                         parentDTO.setDccCreatedDate(firstRecord.getDccCreatedDate());
                         parentDTO.setDateApproved(firstRecord.getDateApproved());
                         parentDTO.setVendorComment(firstRecord.getVendorComment());
@@ -1551,7 +1572,7 @@ public class DccPOController {
         String[] filterFields = {
                 "dccPoNumber", "newProjectName", "dccStatus", "dccAcceptanceType",
                 "vendorName", "vendorNumber", "createdByName", "createdBy",
-                "recordNo", "dccRecordNo", "approvalCount"
+                "recordNo", "dccRecordNo", "approvalCount", "isReceived", "invoiceNumber"
         };
 
         for (String field : filterFields) {
@@ -1600,7 +1621,7 @@ public class DccPOController {
 
     private static final String[] APPROVER_EXPORT_HEADERS = {
             "Request No", "PO Number", "Project Name", "Acceptance Type", "Status",
-            "Created Date", "Approval Date", "Vendor", "Created By", "Approval Count",
+            "Received", "Invoice Number", "Created Date", "Approval Date", "Vendor", "Created By", "Approval Count",
             "Pending Approvers", "User Aging", "Total Aging", "Vendor Comment",
             "Last Approver Comment", "PO Line Number", "UPL Line Number", "Serial Number",
             "PO Item Code", "Actual Item Code", "UPL Item Code", "PO Acceptance Qty",
@@ -1871,9 +1892,18 @@ public class DccPOController {
             logger.info("Approver export job {} filters - approverId: {}, fieldFilters: {}, operator: {}",
                     jobId, pendingApprovers, fieldFilters, operator);
 
+            // The invoice number: AMU users and admins only (the approver id is the viewer)
+            boolean hideInvoice = !invoiceVisibility.canSeeInvoice(pendingApprovers);
+            if (hideInvoice) {
+                fieldFilters.remove("invoiceNumber");
+            }
+
             List<DccPOCombinedViewDTO> data = dccPOApproverExportService
                     .getAllDccPOForApproverExportWithDirectFilters(supplierId, pendingApprovers, fieldFilters, operator)
                     .get(EXPORT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            if (hideInvoice) {
+                data.forEach(d -> d.setInvoiceNumber(null));
+            }
 
             // Same post-fetch filters (pendingApprovers name-contains, date ranges, exact-match
             // aging strings) that /filter-approvers applies to the grid's filtered view - these
@@ -2014,6 +2044,10 @@ public class DccPOController {
                             firstRecord.getDccAcceptanceType() : "");
                     row.createCell(col++).setCellValue(firstRecord.getDccStatus() != null ?
                             firstRecord.getDccStatus() : "");
+                    row.createCell(col++).setCellValue(firstRecord.getIsReceived() != null ?
+                            firstRecord.getIsReceived() : "");
+                    row.createCell(col++).setCellValue(firstRecord.getInvoiceNumber() != null ?
+                            firstRecord.getInvoiceNumber() : "");
 
                     Cell createdDateCell = row.createCell(col++);
                     String dccCreatedDateStr = firstRecord.getDccCreatedDate();

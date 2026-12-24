@@ -36,6 +36,22 @@ public class DCC {
     @Column(name = "status")
     private String status;
 
+    // Awaiting-invoice journey (WorkFlow-Management sql/awaiting_invoice_journey.sql). Read-only here:
+    // WorkFlow-Management writes them; new rows take the column defaults.
+    @Column(name = "isReceived", insertable = false, updatable = false)
+    private String isReceived;
+
+    @Column(name = "invoiceNumber", insertable = false, updatable = false)
+    private String invoiceNumber;
+
+    public String getIsReceived() {
+        return isReceived;
+    }
+
+    public String getInvoiceNumber() {
+        return invoiceNumber;
+    }
+
     @Column(name = "createdDate")
     @Temporal(TemporalType.TIMESTAMP)
     private Date createdDate;

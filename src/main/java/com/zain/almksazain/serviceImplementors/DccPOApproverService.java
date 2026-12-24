@@ -422,6 +422,8 @@ public class DccPOApproverService {
 //        dto.setNewProjectName(dcc.getNewProjectName());
         dto.setDccAcceptanceType(dcc.getAcceptanceType());
         dto.setDccStatus(dcc.getStatus());
+        dto.setIsReceived(dcc.getIsReceived());
+        dto.setInvoiceNumber(dcc.getInvoiceNumber());
         dto.setDccCreatedDate(dcc.getCreatedDate() != null ? dateFormat.format(dcc.getCreatedDate()) : null);
         dto.setVendorComment(dcc.getVendorComment());
         dto.setDccId(dcc.getDccId());
@@ -820,6 +822,8 @@ public class DccPOApproverService {
             case "createdby": return "createdBy";
             case "createdbyname": return "createdBy";
             case "vendoremail": return "vendorEmail";
+            case "isreceived": return "isReceived";
+            case "invoicenumber": return "invoiceNumber";
             default: return null;
         }
     }

@@ -128,6 +128,26 @@ public class DccPOCombinedViewDTO {
         this.dccAcceptanceType = dccAcceptanceType;
     }
 
+    // Zain users only (cleared for vendor requests in DccPOV2ServiceImpl)
+    private String isReceived;
+    private String invoiceNumber;
+
+    public String getIsReceived() {
+        return isReceived;
+    }
+
+    public void setIsReceived(String isReceived) {
+        this.isReceived = isReceived;
+    }
+
+    public String getInvoiceNumber() {
+        return invoiceNumber;
+    }
+
+    public void setInvoiceNumber(String invoiceNumber) {
+        this.invoiceNumber = invoiceNumber;
+    }
+
     public String getDccStatus() {
         return dccStatus;
     }

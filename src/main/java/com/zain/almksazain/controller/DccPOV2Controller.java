@@ -91,7 +91,7 @@ public class DccPOV2Controller {
     // Column headers shared by Excel and CSV builders
     private static final String[] HEADERS = {
         "Request No", "PO Number", "Project Name", "Acceptance Type", "Status",
-        "Created Date", "Approval Date", "Vendor", "Created By", "Approval Count",
+        "Received", "Invoice Number", "Created Date", "Approval Date", "Vendor", "Created By", "Approval Count",
         "Pending Approvers", "User Aging", "Total Aging", "Vendor Comment",
         "Last Approver Comment", "PO Line Number", "UPL Line Number", "Serial Number",
         "PO Item Code", "Actual Item Code", "UPL Item Code", "PO Acceptance Qty",
@@ -423,6 +423,8 @@ public class DccPOV2Controller {
                 setCell(row, col++, first.getProjectName());
                 setCell(row, col++, first.getDccAcceptanceType());
                 setCell(row, col++, first.getDccStatus());
+                setCell(row, col++, first.getIsReceived());
+                setCell(row, col++, first.getInvoiceNumber());
                 col = setDateCell(row, col, first.getDccCreatedDate(), state.dateStyle, state.dateFmt);
                 col = setDateCell(row, col, first.getDateApproved(),   state.dateStyle, state.dateFmt);
                 setCell(row, col++, first.getVendorName());
