@@ -33,6 +33,9 @@ public final class RequestSerialNumberFilterBuilder {
     public static final String ORGANIZATION_NAME_SQL = "COALESCE((SELECT sp.supplierName FROM tb_Supplier sp "
             + "WHERE sp.supplierId = d.vendorNumber ORDER BY sp.recordNo DESC LIMIT 1), d.vendorName)";
 
+    /** The request's invoice number (entered at the proforma approval step); blank when none. */
+    public static final String INVOICE_NUMBER_SQL = "NULLIF(TRIM(d.invoiceNumber), '')";
+
     /** Grid field -> SQL. Same field names as the "Received Outside ALM" tab where they mean the same. */
     public static final Map<String, Column> COLUMNS = new LinkedHashMap<>();
     static {
@@ -44,6 +47,7 @@ public final class RequestSerialNumberFilterBuilder {
         COLUMNS.put("organizationName", Column.text(ORGANIZATION_NAME_SQL));
         COLUMNS.put("requestNo", Column.number("CAST(ln.dccId AS UNSIGNED)"));
         COLUMNS.put("requestStatus", Column.text("d.status"));
+        COLUMNS.put("invoiceNumber", Column.text(INVOICE_NUMBER_SQL));
         COLUMNS.put("validationRule", Column.exact("ln.validationRule"));
         COLUMNS.put("status", Column.exact("ln.serialStatus"));
         COLUMNS.put("comment", Column.text("ln.serialComment"));
@@ -62,6 +66,7 @@ public final class RequestSerialNumberFilterBuilder {
     public static final String SELECT = "SELECT ln.recordNo AS recordNo, ln.serialNumber AS serialNumber, "
             + ITEM_CODE_SQL + " AS itemCode, ln.actualItemCode AS actualItemCode, d.vendorNumber AS organizationCode, "
             + ORGANIZATION_NAME_SQL + " AS organizationName, ln.dccId AS requestNo, d.status AS requestStatus, "
+            + INVOICE_NUMBER_SQL + " AS invoiceNumber, "
             + "ln.validationRule AS validationRule, ln.serialStatus AS status, ln.serialComment AS comment, "
             + "d.createdBy AS createdBy, ln.updatedBy AS updatedBy, d.createdDate AS recordDatetime, "
             + "ln.updatedDatetime AS updatedDatetime ";
@@ -73,11 +78,15 @@ public final class RequestSerialNumberFilterBuilder {
     // Audit trail (Audit Trail > Received Serials > Raised in Acceptance Requests)
     // ============================================================
 
+    /** The request's invoice number as it is now (entered at the proforma approval step); blank when none. */
+    public static final String AUDIT_TRAIL_INVOICE_NUMBER_SQL = INVOICE_NUMBER_SQL;
+
     public static final Map<String, Column> AUDIT_TRAIL_COLUMNS = new LinkedHashMap<>();
     static {
         AUDIT_TRAIL_COLUMNS.put("recordId", Column.number("a.recordId"));
         AUDIT_TRAIL_COLUMNS.put("lineRecordNo", Column.number("a.lineRecordNo"));
         AUDIT_TRAIL_COLUMNS.put("requestNo", Column.text("a.requestNo"));
+        AUDIT_TRAIL_COLUMNS.put("invoiceNumber", Column.text(AUDIT_TRAIL_INVOICE_NUMBER_SQL));
         AUDIT_TRAIL_COLUMNS.put("changeType", Column.exact("a.changeType"));
         AUDIT_TRAIL_COLUMNS.put("serialNumber", Column.text("a.serialNumber"));
         AUDIT_TRAIL_COLUMNS.put("itemCode", Column.text("a.itemCode"));
@@ -88,8 +97,11 @@ public final class RequestSerialNumberFilterBuilder {
 
     public static final String AUDIT_TRAIL_SELECT =
             "SELECT a.recordId AS recordId, a.batchId AS batchId, a.lineRecordNo AS lineRecordNo, "
-                    + "a.requestNo AS requestNo, a.changeType AS changeType, a.serialNumber AS serialNumber, "
+                    + "a.requestNo AS requestNo, " + AUDIT_TRAIL_INVOICE_NUMBER_SQL + " AS invoiceNumber, "
+                    + "a.changeType AS changeType, a.serialNumber AS serialNumber, "
                     + "a.itemCode AS itemCode, a.fieldChanges AS fieldChanges, a.changedBy AS changedBy, "
                     + "a.changedByName AS changedByName, a.changedAt AS changedAt ";
-    public static final String AUDIT_TRAIL_FROM = "FROM tb_DCC_LN_Serial_Audit_Log a WHERE 1=1";
+    // LEFT JOIN: an entry stays listed even if its request is gone
+    public static final String AUDIT_TRAIL_FROM = "FROM tb_DCC_LN_Serial_Audit_Log a "
+            + "LEFT JOIN tb_DCC d ON d.recordNo = CAST(a.requestNo AS UNSIGNED) WHERE 1=1";
 }

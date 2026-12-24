@@ -36,6 +36,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
 import com.zain.almksazain.utlities.CapitalizationInvoiceColumns;
+import com.zain.almksazain.utlities.ReceivedDateColumn;
 import com.zain.almksazain.model.DccPoCombinedView;
 import com.zain.almksazain.model.upldata;
 import com.zain.almksazain.repo.DccCombinedViewrepo;
@@ -295,6 +296,7 @@ public class ReportsController {
         searchableColumns.put("activeOrPassive", "(CASE WHEN LENGTH(LN2.uplLineNumber) > 0 THEN upl.activeOrPassive ELSE HD.activeOrPassive END)");
         searchableColumns.put("createdDate", "DATE_FORMAT(CAST(DCC.createdDate AS DATE),'%e-%b-%Y')");
         searchableColumns.put("approvalDate", "DATE_FORMAT(CAST(DCC.approvedDate AS DATE),'%e-%b-%Y')");
+        searchableColumns.put(ReceivedDateColumn.FIELD, ReceivedDateColumn.DISPLAY);
         searchableColumns.put("scopeOfWork", "LN2.scopeOfWork");
         // Invoice Number / Submission Date / Submitted By / Last Update Date / Updated By, as on the Capitalization page
         searchableColumns.putAll(CapitalizationInvoiceColumns.searchableColumns());
@@ -427,6 +429,10 @@ public class ReportsController {
             where.append(CapitalizationInvoiceColumns.dateRanges(
                     k -> filterBy.has(k) && !filterBy.get(k).isJsonNull() ? filterBy.get(k).getAsString() : null,
                     whereParams));
+            // Received Date range, the same way
+            where.append(ReceivedDateColumn.dateRange(
+                    k -> filterBy.has(k) && !filterBy.get(k).isJsonNull() ? filterBy.get(k).getAsString() : null,
+                    whereParams));
         }
         // Base from/joins used by both queries (only selecting keys in first query)
         // HD is joined on lineNumber too (not poNumber alone) - a PO with N lines was otherwise
@@ -448,6 +454,7 @@ public class ReportsController {
                 "LEFT JOIN tb_Site_Type siteType ON site.siteTypeId COLLATE utf8mb4_general_ci = siteType.recordNo COLLATE utf8mb4_general_ci " +
                 "LEFT JOIN tb_Region rg ON site.regionId COLLATE utf8mb4_general_ci = rg.recordNo COLLATE utf8mb4_general_ci " +
                 CapitalizationInvoiceColumns.JOIN +
+                ReceivedDateColumn.JOIN +
                 " WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 " +
                 "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) " +
                 "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END))";
@@ -546,8 +553,11 @@ public class ReportsController {
                 "LN2.tagNumber AS tagNumber, " +
                 "LN2.linkId AS linkId, " +
                 "(CASE WHEN LENGTH(LN2.uplLineNumber) > 0 THEN upl.activeOrPassive ELSE HD.activeOrPassive END) AS activeOrPassive, " +
-                "DATE_FORMAT(CAST(DCC.createdDate AS DATE),'%e-%b-%Y') AS createdDate, " +
-                "DATE_FORMAT(CAST(DCC.approvedDate AS DATE),'%e-%b-%Y') AS approvalDate, " +
+                // Date and time (no time zone), which the page shows as e.g. "December 21, 2026 10:48 AM";
+                // cutting them to the day made every time read 12:00 AM. The filters still match the day.
+                "DATE_FORMAT(DCC.createdDate, '%Y-%m-%d %H:%i:%s') AS createdDate, " +
+                "DATE_FORMAT(DCC.approvedDate, '%Y-%m-%d %H:%i:%s') AS approvalDate, " +
+                ReceivedDateColumn.SELECT +
                 CapitalizationInvoiceColumns.SELECT_DISPLAY +
                 "LN2.scopeOfWork AS scopeOfWork " +
                 baseFrom + pairWhere.toString() +
@@ -726,7 +736,7 @@ if (!isdFrom.isEmpty() && !isdTo.isEmpty()) {
     "WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 " +
     "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) " +
     "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END)) " +
-    "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'proforma-approval') " +
+    "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'awaiting-approval') " +
     whereClause;
 
     String groupBy = " GROUP BY LN2.recordNo ";
@@ -809,7 +819,7 @@ private static final String CAPITALIZATION_ORDER = " ORDER BY DCC.recordNo DESC,
  */
 private static final String CAPITALIZATION_LEAN_FROM = " FROM tb_DCC DCC "
         + "JOIN tb_DCC_LN LN2 ON LN2.dccId = CAST(DCC.recordNo AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_0900_ai_ci "
-        + "WHERE DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'proforma-approval') "
+        + "WHERE DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'awaiting-approval') "
         + "AND EXISTS (SELECT 1 FROM tb_Category_Approval_Requests t WHERE t.acceptanceRequestRecordNo = DCC.recordNo "
         + "    AND t.status = 'approved' AND t.received = 1) "
         + "AND EXISTS (SELECT 1 FROM tb_PurchaseOrder h WHERE h.poNumber = DCC.poNumber AND h.lineNumber = LN2.lineNumber) "
@@ -3885,7 +3895,7 @@ private String convertToSqlDate(String input) {
                     "WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 " +
                     "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) " +
                     "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END)) " +
-                    "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'proforma-approval') " +
+                    "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'awaiting-approval') " +
                     whereClause;
 
             String groupBy = " GROUP BY LN2.recordNo ";

@@ -71,6 +71,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.zain.almksazain.model.ExportJob;
 import com.zain.almksazain.utlities.CapitalizationInvoiceColumns;
+import com.zain.almksazain.utlities.ReceivedDateColumn;
 import com.zain.almksazain.model.UplChangeRequest;
 import com.zain.almksazain.repo.ExportJobRepository;
 import com.zain.almksazain.services.DccPoCombinedService;
@@ -304,8 +305,9 @@ public class ExportsController {
                 + "LN2.poAcceptanceQty AS acceptancePoQty, "
                 + "((CASE WHEN LENGTH(LN2.uplLineNumber) > 0 THEN upl.uplLineUnitPrice ELSE HD.unitPriceInPoCurrency END) * LN2.deliveredQty) AS totalAcceptanceAmount, "
                 + "HD.vendorName       AS vendorName, "
-                + "DATE_FORMAT(CAST(DCC.createdDate AS DATE),'%e-%b-%Y')  AS createdDate, "
-                + "DATE_FORMAT(CAST(DCC.approvedDate AS DATE),'%e-%b-%Y') AS approvalDate, "
+                + "DCC.createdDate     AS createdDate, "   // timestamps, written as Excel dates and times
+                + "DCC.approvedDate    AS approvalDate, "
+                + ReceivedDateColumn.SELECT_RAW
                 + CapitalizationInvoiceColumns.SELECT_RAW
                 + "LN2.scopeOfWork     AS scopeOfWork "
                 + buildBaseFrom()
@@ -363,7 +365,10 @@ public class ExportsController {
                     CellStyle headerStyle = buildHeaderStyle(workbook);
                     CellStyle wholeNumberStyle = buildWholeNumberStyle(workbook);
                     CellStyle preciseNumberStyle = buildPreciseNumberStyle(workbook);
-                    // Invoice Submission / Last Invoice Update dates, as the capitalization export writes them
+                    // Created / Approval / Received and the invoice dates: date and time, as the capitalization
+                    // export writes its invoice dates
+                    Set<String> dateTimeFields = new HashSet<>(CapitalizationInvoiceColumns.DATE_FIELDS);
+                    dateTimeFields.addAll(Arrays.asList("createdDate", "approvalDate", ReceivedDateColumn.FIELD));
                     CellStyle dateTimeCellStyle = workbook.createCellStyle();
                     dateTimeCellStyle.setDataFormat(workbook.getCreationHelper().createDataFormat()
                             .getFormat("dd-mmm-yyyy hh:mm"));
@@ -394,7 +399,7 @@ public class ExportsController {
                                         cell.setCellValue(d);
                                         cell.setCellStyle(pickNumberStyle(d, wholeNumberStyle, preciseNumberStyle));
                                     }
-                                } else if (CapitalizationInvoiceColumns.DATE_FIELDS.contains(field)) {
+                                } else if (dateTimeFields.contains(field)) {
                                     Timestamp ts = rs.getTimestamp(field);
                                     if (ts == null) {
                                         cell.setBlank();
@@ -960,7 +965,7 @@ public class ExportsController {
                 + "WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 "
                 + "  THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) "
                 + "  ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END)) "
-                + "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'proforma-approval') "
+                + "AND DCC.isReceived = 'Yes' AND DCC.status IN ('approved-received', 'approved', 'awaiting-approval') "
                 + whereClause;
 
         String sql = "SELECT "
@@ -1614,6 +1619,7 @@ public class ExportsController {
         map.put("activeOrPassive",                "(CASE WHEN LENGTH(LN2.uplLineNumber) > 0 THEN upl.activeOrPassive ELSE HD.activeOrPassive END)");
         map.put("createdDate",                    "DATE_FORMAT(CAST(DCC.createdDate AS DATE),'%e-%b-%Y')");
         map.put("approvalDate",                   "DATE_FORMAT(CAST(DCC.approvedDate AS DATE),'%e-%b-%Y')");
+        map.put(ReceivedDateColumn.FIELD,         ReceivedDateColumn.DISPLAY);
         map.put("scopeOfWork",                    "LN2.scopeOfWork");
         // Invoice columns, matched the same way as on the grid (ReportsController#acceptanceReceivingRequestReport)
         map.putAll(CapitalizationInvoiceColumns.searchableColumns());
@@ -1689,6 +1695,10 @@ public class ExportsController {
             where.append(CapitalizationInvoiceColumns.dateRanges(
                     k -> filterBy.has(k) && !filterBy.get(k).isJsonNull() ? filterBy.get(k).getAsString() : null,
                     params));
+            // Received Date range, as on the grid
+            where.append(ReceivedDateColumn.dateRange(
+                    k -> filterBy.has(k) && !filterBy.get(k).isJsonNull() ? filterBy.get(k).getAsString() : null,
+                    params));
         }
     }
 
@@ -1743,6 +1753,7 @@ public class ExportsController {
                 + "LEFT JOIN tb_Region rg "
                 + "    ON site.regionId COLLATE utf8mb4_general_ci = rg.recordNo COLLATE utf8mb4_general_ci "
                 + CapitalizationInvoiceColumns.JOIN
+                + ReceivedDateColumn.JOIN
                 + " WHERE (0 <> (CASE WHEN LENGTH(LN2.uplLineNumber) > 0 "
                 + "   THEN (LN2.uplLineNumber = upl.uplLine AND upl.poLineNumber = LN2.lineNumber AND upl.poNumber = DCC.poNumber) "
                 + "   ELSE (HD.lineNumber = LN2.lineNumber AND HD.poNumber = DCC.poNumber) END))";
@@ -1762,7 +1773,8 @@ public class ExportsController {
                 "Link ID",                       "Active / Passive",               "Item Category Code",
                 "Item Category Description",     "UPL Line Unit Price",            "Acceptance UPL Qty",
                 "Acceptance PO Qty",             "Total Acceptance Amount",        "Vendor Name",
-                "Created Date",                  "Approval Date",                  "Scope of Work"
+                "Created Date",                  "Approval Date",                  ReceivedDateColumn.HEADER,
+                "Scope of Work"
         ));
         headers.addAll(CapitalizationInvoiceColumns.HEADERS);
         return headers;
@@ -1782,7 +1794,8 @@ public class ExportsController {
                 "linkId",                        "activeOrPassive",                "uplItemCategoryCode",
                 "uplItemCategoryCodeDescription","uplLineUnitPrice",               "acceptanceUplQty",
                 "acceptancePoQty",               "totalAcceptanceAmount",          "vendorName",
-                "createdDate",                   "approvalDate",                   "scopeOfWork"
+                "createdDate",                   "approvalDate",                   ReceivedDateColumn.FIELD,
+                "scopeOfWork"
         ));
         fields.addAll(CapitalizationInvoiceColumns.FIELDS);
         return fields;
@@ -2997,10 +3010,10 @@ public class ExportsController {
             "validationRule", "comment", "status", "createdBy", "recordDatetime", "updatedBy", "updatedDatetime");
     private static final List<String> REQUEST_SERIAL_NUMBER_EXPORT_HEADERS = Arrays.asList(
             "Record Number", "Serial Number", "Item Code", "Actual Item Code", "Organization Code", "Organization Name",
-            "Request No", "Request Status", "Validation Rule", "Status", "Comments", "Created By", "Created DateTime", "Updated By", "Updated DateTime");
+            "Request No", "Request Status", "Invoice Number", "Validation Rule", "Status", "Comments", "Created By", "Created DateTime", "Updated By", "Updated DateTime");
     private static final List<String> REQUEST_SERIAL_NUMBER_EXPORT_FIELDS = Arrays.asList(
             "recordNo", "serialNumber", "itemCode", "actualItemCode", "organizationCode", "organizationName",
-            "requestNo", "requestStatus", "validationRule", "status", "comment", "createdBy", "recordDatetime", "updatedBy", "updatedDatetime");
+            "requestNo", "requestStatus", "invoiceNumber", "validationRule", "status", "comment", "createdBy", "recordDatetime", "updatedBy", "updatedDatetime");
 
     // LinkedHashMap: also the display order - MySQL's JSON column doesn't keep fieldChanges' key order.
     private static final Map<String, String> SERIAL_NUMBER_FIELD_LABELS = new LinkedHashMap<>();
@@ -3079,8 +3092,8 @@ public class ExportsController {
             "Acceptance request serial number audit trail", "Acceptance Request Serials Audit",
             "ACCEPTANCE_REQUEST_SERIAL_NUMBER_AUDIT_TRAIL", RequestSerialNumberFilterBuilder.AUDIT_TRAIL_COLUMNS,
             RequestSerialNumberFilterBuilder.AUDIT_TRAIL_SELECT, RequestSerialNumberFilterBuilder.AUDIT_TRAIL_FROM,
-            "a.recordId", Arrays.asList("Audit ID", "Record Number", "Request No"),
-            Arrays.asList("recordId", "lineRecordNo", "requestNo"), REQUEST_SERIAL_NUMBER_FIELD_LABELS);
+            "a.recordId", Arrays.asList("Audit ID", "Record Number", "Request No", "Invoice Number"),
+            Arrays.asList("recordId", "lineRecordNo", "requestNo", "invoiceNumber"), REQUEST_SERIAL_NUMBER_FIELD_LABELS);
 
     @PostMapping(value = "/serialNumbers/filter/export", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, String>> startSerialNumberExport(
@@ -3300,7 +3313,7 @@ public class ExportsController {
                     Row row = sheets.nextRow();
                     int c = 0;
                     for (String field : export.fields) {
-                        if (field.equals("requestNo")) {
+                        if (field.equals("requestNo") || field.equals("invoiceNumber")) {
                             row.createCell(c++).setCellValue(nullToEmpty(rs.getString(field)));
                         } else {
                             row.createCell(c++).setCellValue(rs.getLong(field));
